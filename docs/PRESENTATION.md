@@ -24,34 +24,67 @@ the recorded reply under **Buyer evidence**.
 
 ## Connect Muse over the named tunnel
 
-1. Choose one hostname under a domain you control. Register it once in
+1. Choose one hostname you can reuse. Register it once in
    Muse as `https://<presentation-hostname>/mcp` using **Streamable HTTP**
    on HTTPS port 443. Add `Authorization: Bearer <presentation-MCP-key>`
    through Muse's secure header setup. Generate a separate random URL-safe
    MCP key of at least 43 characters and place only that key in the
    ignored `.env.presentation-mcp` file on the laptop. The gateway uses
    the local API key internally.
-2. Point a named HTTPS tunnel at `http://127.0.0.1:8014`. With a
-   Cloudflare-managed zone, create a named tunnel and map the permanent
-   hostname to it with `cloudflared tunnel route dns <tunnel-name> <presentation-hostname>`.
-   Configure ingress for exactly that hostname, with `http_status:404`
-   as the last ingress rule. Run the named tunnel with its configuration.
-   Keep the merchant API port outside this tunnel.
-   [Named Cloudflare tunnel setup](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/)
+2. Point a stable HTTPS tunnel at `http://127.0.0.1:8014`. If you
+   already have a Cloudflare-managed zone, use a named tunnel. If you
+   need a free hostname without a domain, use the assigned ngrok
+   domain below. Use only the gateway port for the presentation tunnel.
 
-   ```yaml
-   tunnel: YOUR_TUNNEL_UUID
-   credentials-file: C:/path/outside/the/repo/YOUR_TUNNEL_UUID.json
-   ingress:
-     - hostname: cod-review.example.com
-       service: http://127.0.0.1:8014
-       originRequest:
-         httpHostHeader: cod-review.example.com
-     - service: http_status:404
+### Named Cloudflare tunnel
+
+With a Cloudflare-managed zone, create a named tunnel and map the
+permanent hostname with `cloudflared tunnel route dns <tunnel-name> <presentation-hostname>`.
+Configure ingress for exactly that hostname, with `http_status:404`
+as the last rule. Keep the merchant API port outside this tunnel.
+[Named Cloudflare tunnel setup](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/)
+
+```yaml
+tunnel: YOUR_TUNNEL_UUID
+credentials-file: C:/path/outside/the/repo/YOUR_TUNNEL_UUID.json
+ingress:
+  - hostname: cod-review.example.com
+    service: http://127.0.0.1:8014
+    originRequest:
+      httpHostHeader: cod-review.example.com
+  - service: http_status:404
+```
+
+Start it with `cloudflared tunnel --config <path-to-config.yml> run <tunnel-name>`.
+
+### Assigned ngrok domain
+
+1. Sign in to the [ngrok dashboard](https://dashboard.ngrok.com/), find
+   the assigned hostname in [Domains](https://dashboard.ngrok.com/domains),
+   and use that same hostname in Muse and Meta. Install the Windows agent
+   from the [Microsoft Store](https://ngrok.com/download/windows).
+2. Copy the [agent authtoken](https://dashboard.ngrok.com/get-started/your-authtoken)
+   into local configuration. In PowerShell 7, this masked prompt avoids
+   putting a token literal in shell history. The agent uses the token for
+   this shell session. Start the loopback gateway with the assigned
+   public origin before running the tunnel.
+
+   ```powershell
+   $env:NGROK_AUTHTOKEN = Read-Host -MaskInput 'ngrok authtoken'
+   ngrok http http://127.0.0.1:8014 --url https://YOUR-ASSIGNED-HOSTNAME --inspect=false
+   Remove-Item Env:NGROK_AUTHTOKEN
    ```
 
-   Start it with `cloudflared tunnel --config <path-to-config.yml> run <tunnel-name>`.
-3. Start the loopback gateway and keep it running during the rehearsal
+   Leave full traffic capture disabled in the ngrok dashboard. On the free
+   plan, an initial browser visit to the QR or buyer page can show a **Visit
+   Site** screen. Webhooks and other non-browser clients skip it. Rehearse
+   the browser visit on the laptop and phone before class.
+   [ngrok Free Plan Limits](https://ngrok.com/docs/pricing-limits/free-plan-limits) ·
+   [ngrok traffic capture](https://ngrok.com/docs/gateway/security-dev-productivity/what-data-ngrok-can-see)
+
+### Start the gateway and rehearse
+
+1. Start the loopback gateway and keep it running during the rehearsal
    and class. Substitute the same hostname you registered in Muse.
 
    ```powershell
@@ -63,7 +96,7 @@ the recorded reply under **Buyer evidence**.
    gateway checks the registered host, rejects unexpected browser origins
    on MCP requests, and requires the separate bearer key for the MCP
    endpoint. [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
-4. Give a fresh Muse thread the numeric Shopify order ID. Open the
+2. Give a fresh Muse thread the numeric Shopify order ID. Open the
    returned QR card on the laptop and scan it with the buyer phone.
    Confirm that Muse reads back the new decision from the same order.
    Capture the working home run.
@@ -111,10 +144,11 @@ A cold-buyer demo would require an approved template on that WABA.
 2. For the authorized test WABA, subscribe to `messages` and verify
    `https://<presentation-hostname>/presentation/meta/webhook`. The
    named tunnel points to the same gateway as Muse. Coordinate with the
-   app owner before changing a shared callback. When the app already
-   uses a callback elsewhere, use the authorized WABA-specific override
-   if appropriate. Confirm that both the verification challenge and a
-   real inbound message reach the new callback.
+   app owner before changing an existing callback. If one already exists,
+   get explicit approval before setting a temporary WABA-specific override.
+   Agree on the test WABA, destination and restoration step. Leave the
+   shared app-level callback and other WABAs untouched. Confirm that both the
+   verification challenge and a real inbound message reach the new callback.
    [Meta WABA callback override](https://www.postman.com/meta/whatsapp-business-platform/request/l6a09ow/override-callback-url)
 3. Send **START COD** from the approved phone to the test sender. COD-Guard
    opens the test window from the signed callback timestamp. Ask Muse to

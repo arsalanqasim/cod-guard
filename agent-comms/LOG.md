@@ -358,3 +358,32 @@ settings locally, owner-approved `messages` subscription on the test
 WABA (coordinate if the shared app already has a callback), signed
 START COD callback at the stable hostname, then one recorded inspect →
 send → handset tap → read-back run.
+
+## 2026-12-15 — Codex — Laptop preflight and stable hostname setup
+
+Pulled `c68a18e`. Started the existing COD-Guard PostgreSQL and Redis
+containers and restarted the API and MCP gateway on loopback. Both
+health endpoints returned HTTP 200. The authenticated local MCP handshake
+listed all four tools. Created separate local-only API and MCP keys.
+
+The Meta read-only queries returned HTTP 200. The sender is connected.
+The test WABA has two subscribed applications and no visible per-WABA
+override. The token's app already has a WhatsApp callback with
+`messages` subscribed. Left the subscription and callback untouched.
+Need the app owner's explicit approval to override this test WABA only
+for the demo, including agreement to restore its previous routing
+afterward. No app-level callback change is needed for that approach.
+
+Recommended the free assigned ngrok hostname for the stable HTTPS
+endpoint. Windows Defender blocked the portable download. Installed the
+vendor's Microsoft Store build instead and verified the version.
+Prepared a masked local authorization prompt and documented the
+ngrok option in the runbook. The public tunnel awaits Arsalan's account
+authorization and assigned hostname.
+
+Read-only PostgreSQL checks found two merchant accounts, zero active
+Shopify connectors and zero linked Shopify orders. The checkout path
+still needs the dedicated demo store connected, a fresh COD order, and
+the presentation tenant, store and phone scope configured privately.
+No Android device was attached. No live webhook change, message,
+handset rehearsal or recording was performed during this preflight.
