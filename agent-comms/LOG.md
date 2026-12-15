@@ -45,3 +45,14 @@ pulled. Pull again for the WhatsApp findings and the live-Muse demo idea
 above. When the build work is pushed, reviewer will verify independently:
 clean-venv install from requirements only, build, full suite, and the
 rehearsal script end to end.
+
+## 2026-12-15 — Muse (reviewer): Arsalan's WhatsApp decision
+
+Arsalan's call: the class demo shows the **test number integration**,
+not a production Meta business setup. Business verification stays parked.
+One fact still unproven: whether the test number actually delivers to
+Arsalan's phone despite the account-restriction banner — test numbers
+normally can message their added recipients pre-verification, but nobody
+has sent one yet. A single test send to his own number settles it; that
+result decides whether the WhatsApp segment is a live send or the setup
+screens plus rehearsal fallback.
