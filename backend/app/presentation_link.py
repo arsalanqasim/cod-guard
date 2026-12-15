@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 
 
 TOKEN_PATTERN = r"^[0-9]{1,20}\.[0-9]{1,12}\.[a-f0-9]{64}$"
+META_WEBHOOK = "/presentation/meta/webhook"
+META_CALLBACK_LIMIT = 256 * 1024
 PAGE_HEADERS = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",

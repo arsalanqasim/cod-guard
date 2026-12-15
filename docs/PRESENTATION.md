@@ -2,8 +2,8 @@
 
 Open with the 25+ Shopify stores Arsalan worked on for a Slovenian client.
 Describe the COD refusals he saw. Follow one test checkout across Shopify
-Admin, the COD-Guard portal, Muse, and the buyer's phone. Ask Muse to open a
-verification link, scan it and tap **Cancel order**, then ask Muse why
+Admin, the COD-Guard portal, Muse, and the buyer's phone. Ask Muse to send
+the test WhatsApp message, tap **Cancel**, then ask Muse why
 COD-Guard is keeping the parcel out of dispatch. Refresh the portal to show
 the recorded reply under **Buyer evidence**.
 
@@ -58,7 +58,7 @@ the recorded reply under **Buyer evidence**.
    .\.venv\Scripts\python.exe -m scripts.presentation_mcp --public-origin https://cod-review.example.com
    ```
 
-   Muse's connection supports three tools over Streamable HTTP. The public
+   Muse's connection supports the order, WhatsApp and QR tools over Streamable HTTP. The public
    QR card and buyer form require the five-minute signed link. The
    gateway checks the registered host, rejects unexpected browser origins
    on MCP requests, and requires the separate bearer key for the MCP
@@ -71,9 +71,10 @@ the recorded reply under **Buyer evidence**.
 ### Prompt for a fresh Muse thread
 
 > Use the registered COD-Guard MCP server and inspect Shopify order
-> ORDER_ID with `inspect_order`. When I ask for the phone QR, call
-> `open_phone_verification` for that ID and open the returned QR card
-> in Chrome. Wait for me to tap a choice on the phone. Then call
+> ORDER_ID with `inspect_order`. When I ask for the test WhatsApp, call
+> `send_whatsapp_verification` once for that ID. If we switch to QR,
+> call `open_phone_verification` and open its card in Chrome. Wait for
+> me to tap a choice on the phone. Then call
 > `read_decision` for the same order and use the returned decision and
 > source to explain what COD-Guard recorded.
 
@@ -88,9 +89,51 @@ private file or `COD_GUARD_PRESENTATION_MCP_KEY`.
 .\.venv\Scripts\python.exe -m scripts.check_presentation_mcp https://cod-review.example.com 4102
 ```
 
-Check that Muse's fresh thread can discover the same three tools.
+Check that Muse's fresh thread can discover the four presentation tools.
 Use the registered hostname throughout. Changing the DNS tunnel target
 can be done behind that hostname without changing Muse's server address.
+
+## Live Meta WhatsApp test-number run
+
+Use the test sender that already delivered to the presentation phone.
+The live demonstration is a customer-initiated test conversation. Reply
+buttons use Meta's interactive message format within the 24-hour window.
+A cold-buyer demo would require an approved template on that WABA.
+[Meta Cloud API reply-button request](https://www.postman.com/meta/whatsapp-business-platform/request/ne00kt6/send-reply-button)
+
+1. In the laptop API's private environment, keep the existing
+   `COD_GUARD_WHATSAPP_SYSTEM_USER_TOKEN` and fill the
+   `COD_GUARD_PRESENTATION_META_*` entries from `.env.example`.
+   Use the test WABA and test Phone Number ID, the app's signing secret,
+   a separate random verify token, and the Graph API version displayed
+   for the app. Match `COD_GUARD_PRESENTATION_PHONE` to the approved test
+   recipient and the phone on the Shopify demo checkout. Restart the API.
+2. For the authorized test WABA, subscribe to `messages` and verify
+   `https://<presentation-hostname>/presentation/meta/webhook`. The
+   named tunnel points to the same gateway as Muse. Coordinate with the
+   app owner before changing a shared callback. When the app already
+   uses a callback elsewhere, use the authorized WABA-specific override
+   if appropriate. Confirm that both the verification challenge and a
+   real inbound message reach the new callback.
+   [Meta WABA callback override](https://www.postman.com/meta/whatsapp-business-platform/request/l6a09ow/override-callback-url)
+3. Send **START COD** from the approved phone to the test sender. COD-Guard
+   opens the test window from the signed callback timestamp. Ask Muse to
+   inspect the new Shopify order and call `send_whatsapp_verification`
+   once. Show the real message with **Confirm** and **Cancel**. Meta's
+   `accepted` response means it accepted submission. Use the phone to
+   establish that it arrived.
+4. Tap **Cancel** and ask Muse to call `read_decision`. Look for
+   `HOLD_CANCEL` and source `presentation_whatsapp`. The portal shows
+   **Classroom WhatsApp test number** under **Buyer evidence**. The
+   signed callback is matched to the test sender, recipient, button and
+   outbound message. Only the first eligible demo reply changes the
+   decision, and it queues no Shopify fulfillment update.
+
+The independent probe takes `--whatsapp` after the order ID. Use a fresh
+checkout for each send. A timed-out or rejected submission remains a
+single attempt, so check the Meta console and switch to QR or use a new
+test checkout. **STOP** from the test phone closes the window and
+invalidates outstanding buttons. The QR tool stays available to Muse.
 
 ## Chrome portal backup
 

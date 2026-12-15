@@ -72,7 +72,8 @@ export function OrderPane({ summary, merchant }: { summary: Order; merchant: Mem
         {data.messages?.length ? <ul className="messages">{data.messages.map((message, index) =>
           <li key={`${message.decision_revision}-${index}`}>
             <p dir="auto">{message.text ?? 'Reply expired'}</p>
-            <span>{message.source === 'presentation_phone' ? 'Classroom phone link' : message.source}{' '}
+            <span>{message.source === 'presentation_phone' ? 'Classroom phone link'
+              : message.source === 'presentation_whatsapp' ? 'Classroom WhatsApp test number' : message.source}{' '}
               {message.at ? <time dateTime={message.at}>{localTime.format(new Date(message.at))}</time> : null}</span>
           </li>)}</ul> : <p className="muted">No buyer replies recorded.</p>}
       </section>

@@ -219,6 +219,12 @@ class MerchantPlatformTests(unittest.TestCase):
             "COD_GUARD_PRESENTATION_PHONE_ORIGIN": "http://192.168.1.20:8011",
             "COD_GUARD_PRESENTATION_TWILIO_SID": "AC" + "a" * 32,
             "COD_GUARD_PRESENTATION_TWILIO_TOKEN": "b" * 32,
+            "COD_GUARD_PRESENTATION_META_WABA_ID": "11",
+            "COD_GUARD_PRESENTATION_META_PHONE_NUMBER_ID": "22",
+            "COD_GUARD_PRESENTATION_META_APP_SECRET": app_secret,
+            "COD_GUARD_PRESENTATION_META_VERIFY_TOKEN": "synthetic-whatsapp-verify-token",
+            "COD_GUARD_PRESENTATION_META_GRAPH_VERSION": "v27.0",
+            "COD_GUARD_WHATSAPP_SYSTEM_USER_TOKEN": "synthetic-whatsapp-system-token",
         }), patch.object(service, "STATE_PATH", self.folder / "presentation" / "state.json"), \
                 patch("presentation_routes._provider", return_value=httpx.Response(
             201, json={"sid": "SM" + "c" * 32, "status": "queued"},
@@ -238,8 +244,28 @@ class MerchantPlatformTests(unittest.TestCase):
             self.assertEqual(provider.call_args.kwargs["data"]["To"], "whatsapp:+923001234567")
             existing_jobs = self.integration_rows(tenant, "shopify_writeback")
             link = agent.post(f"{demo_order}/phone", headers=demo_headers).json()["path"]
-            self.assertEqual(agent.post(link, data={"choice": "confirm"}).status_code, 200)
-            self.assertEqual(agent.get(demo_order, headers=demo_headers).json()["decision"], "SHIP")
+            def meta_callback(message):
+                body = json.dumps({"object": "whatsapp_business_account", "entry": [{"id": "11", "changes": [
+                    {"field": "messages", "value": {"metadata": {"phone_number_id": "22"}, "messages": [message]}},
+                ]}]}).encode()
+                return agent.post("/presentation/meta/webhook", content=body, headers={
+                    "X-Hub-Signature-256": "sha256=" + hmac.digest(app_secret.encode(), body, "sha256").hex(),
+                })
+
+            phone = "923001234567"
+            started = meta_callback({"from": phone, "type": "text", "timestamp": str(int(time.time())),
+                                     "text": {"body": "START COD"}})
+            self.assertEqual(started.status_code, 200, started.text)
+            sid = "wamid.synthetic-merchant"
+            with patch("presentation_meta._graph", return_value=httpx.Response(200, json={"messages": [{"id": sid}]})) as graph:
+                sent = agent.post(f"{demo_order}/meta", headers=demo_headers)
+                self.assertEqual(sent.json()["status"], "accepted", sent.text)
+                button = graph.call_args.args[1]["interactive"]["action"]["buttons"][0]["reply"]["id"]
+            tapped = meta_callback({"from": phone, "type": "interactive", "context": {"id": sid},
+                                    "interactive": {"type": "button_reply", "button_reply": {"id": button}}})
+            self.assertEqual(tapped.status_code, 200, tapped.text)
+            snapshot = agent.get(demo_order, headers=demo_headers).json()
+            self.assertEqual((snapshot["decision"], snapshot["verification_source"]), ("SHIP", "presentation_whatsapp"))
             self.assertEqual(self.integration_rows(tenant, "shopify_writeback"), existing_jobs)
             self.assertEqual(agent.post(link, data={"choice": "cancel"}).status_code, 409)
         self.assertEqual(seller.put(f"/merchant/shopify/{shop}/holds", json={"enforce": True}).status_code, 200)

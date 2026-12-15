@@ -146,6 +146,15 @@ def show(token: PhoneToken):
 def respond(token: PhoneToken, choice: Annotated[Literal["confirm", "cancel"], Form()]):
     config = presentation_settings()
     external_id = _verify_token(config, token)
+    if not record_demo_reply(config, external_id, choice, PHONE_SOURCE, validate=lambda: _verify_token(config, token)):
+        return _screen(external_id, "Response already closed", "Ask the presenter to check the order.", status_code=409)
+    if choice == "confirm":
+        return _screen(external_id, "Order confirmed", "COD-Guard recorded your response for this test order.")
+    return _screen(external_id, "Order cancelled", "COD-Guard recorded your response for this test order.")
+
+
+def record_demo_reply(config, external_id, choice, source, *, validate):
+    """Use the order lock to give the first valid classroom reply the decision."""
     with write(service.STATE_PATH, tenant_id=config.tenant) as db:
         order_id = linked_order_id(db, config, external_id)
         orders = select_orders(db, config.tenant, order_id=order_id)
@@ -153,12 +162,10 @@ def respond(token: PhoneToken, choice: Annotated[Literal["confirm", "cancel"], F
             raise HTTPException(404, "Test order is unavailable")
         order = orders[0]
         with update_state(db, config.tenant, (order_id,), emit_integrations=False) as state:
-            _verify_token(config, token)
+            if validate() is False:
+                return False
             if not _can_send(config, order, service.assess_order(order, state=state)):
-                return _screen(external_id, "Response already closed", "Ask the presenter to check the order.",
-                               status_code=409)
+                return False
             intent = "CONFIRM" if choice == "confirm" else "DENY"
-            service.apply_verification(state, order, choice.title(), intent, PHONE_SOURCE, PHONE_SOURCE)
-    if choice == "confirm":
-        return _screen(external_id, "Order confirmed", "COD-Guard recorded your response for this test order.")
-    return _screen(external_id, "Order cancelled", "COD-Guard recorded your response for this test order.")
+            service.apply_verification(state, order, choice.title(), intent, source, source)
+    return True

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
@@ -18,7 +19,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
 import uvicorn
 
 from backend.app.presentation_card import render_card
-from backend.app.presentation_link import PAGE_HEADERS, TOKEN_PATTERN, presentation_origin
+from backend.app.presentation_link import META_CALLBACK_LIMIT, META_WEBHOOK, PAGE_HEADERS, TOKEN_PATTERN, presentation_origin
 from scripts.presentation_agent import KEY_FILE
 from scripts.presentation_phone_relay import forward_phone
 
@@ -54,6 +55,12 @@ class PhoneCard(BaseModel):
     expires_in_seconds: int
 
 
+class WhatsAppSubmission(BaseModel):
+    shopify_order_id: str
+    mode: str
+    status: str
+
+
 def mcp_origin(value):
     origin = presentation_origin(value)
     parts = urlsplit(origin)
@@ -84,13 +91,15 @@ def build_app(*, public_origin, api_port, port, mcp_key, api_key, api_transport=
                                          headers={"Authorization": f"Bearer {api_key}"}) as client:
                 response = await client.request(method, path)
         except httpx.HTTPError:
-            raise RuntimeError("COD-Guard API is unavailable on the presentation laptop") from None
+            raise ToolError("COD-Guard API is unavailable on the presentation laptop") from None
         if response.status_code == 404:
-            raise RuntimeError("Shopify order not found in the configured presentation store")
+            raise ToolError("Shopify order not found in the configured presentation store")
         if response.status_code == 409:
-            raise RuntimeError("Use an open and unreviewed COD checkout with the configured presentation phone")
+            if path.endswith("/meta"):
+                raise ToolError(response.json()["detail"])
+            raise ToolError("Use an open and unreviewed COD checkout with the configured presentation phone")
         if not response.is_success:
-            raise RuntimeError("Check the laptop's presentation API configuration")
+            raise ToolError("Check the laptop's presentation API configuration")
         return response.json()
 
     @mcp.tool(annotations=read_only, structured_output=True)
@@ -113,11 +122,39 @@ def build_app(*, public_origin, api_port, port, mcp_key, api_key, api_transport=
         """Read the current order decision and check if it came from a classroom phone reply."""
         snapshot = await inspect_order(shopify_order_id)
         return DecisionReadback(**snapshot.model_dump(),
-                                phone_reply_recorded=snapshot.verification_source == "presentation_phone")
+                                phone_reply_recorded=snapshot.verification_source in {
+                                    "presentation_phone", "presentation_whatsapp",
+                                })
+
+    @mcp.tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=True), structured_output=True)
+    async def send_whatsapp_verification(shopify_order_id: ShopifyOrderId) -> WhatsAppSubmission:
+        """Send one Meta test-number message only after the presenter asks and messages START COD from the test phone."""
+        return WhatsAppSubmission.model_validate(await call_api("POST", f"/presentation/orders/{shopify_order_id}/meta"))
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_request):
         return JSONResponse({"status": "ok"})
+
+    @mcp.custom_route(META_WEBHOOK, methods=["GET", "POST"])
+    async def meta_webhook(request):
+        params, headers, body = None, {}, bytearray()
+        if request.method == "GET":
+            params = {key: request.query_params[key] for key in ("hub.mode", "hub.verify_token", "hub.challenge")
+                      if key in request.query_params}
+        else:
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > META_CALLBACK_LIMIT:
+                    return PlainTextResponse("Meta callback too large", 413)
+                body.extend(chunk)
+            headers["X-Hub-Signature-256"] = request.headers.get("X-Hub-Signature-256", "")
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=10, transport=api_transport) as client:
+                upstream = await client.request(request.method, f"http://127.0.0.1:{api_port}{META_WEBHOOK}",
+                                                params=params, content=bytes(body), headers=headers)
+        except httpx.HTTPError:
+            return PlainTextResponse("Meta callback upstream unavailable", 502)
+        return PlainTextResponse(upstream.content, status_code=upstream.status_code,
+                                 headers={"Content-Type": upstream.headers.get("content-type", "text/plain")})
 
     @mcp.custom_route("/presentation/verify/{token}", methods=["GET", "POST"])
     async def verify(request):

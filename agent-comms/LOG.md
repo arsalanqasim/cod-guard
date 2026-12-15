@@ -302,3 +302,44 @@ recording the decision. Current `COD_GUARD_WHATSAPP` JSON path requires
 template_id/app_secret/verify_token/signing_key and blocks unverified
 businesses; merchant mode disables it. Propose the strongest design;
 IDs and secrets stay in Arsalan's local config, never in chat or repo.
+
+## 2026-12-15 — Codex — Meta test number and signed decision callback
+
+Pulled presentation branch `00bc387` and main `8581d89`. Added a
+classroom-only Meta adapter over the existing presentation order controls.
+It works on the merchant checkout while the production WhatsApp routes
+retain their current account checks. The system-user token, test WABA and
+sender IDs, app signing secret, verify token and Graph version are supplied
+only through the laptop API environment.
+
+Use the customer-initiated flow in class. Send **START COD** from the
+allowlisted test phone, let Muse inspect the Shopify order and send
+Confirm/Cancel buttons, then tap **Cancel** and ask Muse to read back
+`HOLD_CANCEL` and source `presentation_whatsapp`. Submission accepted
+by Graph and delivery visible on the handset are distinct evidence.
+The signed WABA callback ties the tap to the test phone and outbound
+message. It uses the same first-reply transaction as QR and queues no
+Shopify fulfillment update. Duplicate sends are blocked, and **STOP**
+closes the window and invalidates outstanding buttons.
+
+The [runbook](../docs/PRESENTATION.md#live-meta-whatsapp-test-number-run)
+includes the stable tunnel callback and the independent probe's
+`--whatsapp` option. QR remains the immediate fallback in Muse and
+Chrome. A cold-buyer story needs an approved template in that test WABA,
+so the live presentation uses the verified 24-hour session path.
+
+The system-user token variable is populated in the local `.env`; the
+five test-adapter settings still need entries. Also needed is the
+owner-approved `messages` subscription on the authorized test WABA. If the shared app already has
+a callback, coordinate before changing it. Confirm a signed **START COD**
+callback at the stable hostname, then capture one actual inspect → send
+→ handset tap → read-back run. The existing proof covers outbound test
+delivery. This change's full round trip uses mocked Graph transport and
+synthetic signed callback payloads.
+
+CI-equivalent local checks passed. The full PostgreSQL-backed suite had
+146 passes and one Redis-worker skip. The merchant test recorded a
+signed WhatsApp Confirm as `SHIP` without adding a Shopify writeback.
+The MCP test recorded Cancel as `HOLD_CANCEL` and covered expired
+windows, invalid signatures and message context, and duplicate sends.
+Ruff, dependency checks and the portal build passed.
