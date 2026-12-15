@@ -387,3 +387,16 @@ still needs the dedicated demo store connected, a fresh COD order, and
 the presentation tenant, store and phone scope configured privately.
 No Android device was attached. No live webhook change, message,
 handset rehearsal or recording was performed during this preflight.
+
+## 2026-12-15 — Codex — Stable HTTPS tunnel verified
+
+Arsalan authorized ngrok locally. The assigned hostname now routes to the
+loopback MCP gateway with traffic inspection disabled. Public health
+returned 200, unauthenticated MCP returned 401, and the merchant orders
+route returned 404. The official MCP client discovered all four tools
+over HTTPS using the local bearer key. The Meta webhook returned 503
+during preflight while local presentation scope remains unconfigured.
+
+The shared Meta callback remains untouched. The test-WABA override
+approval, local presentation scope, connected Shopify demo checkout,
+handset rehearsal and recording are still pending.
