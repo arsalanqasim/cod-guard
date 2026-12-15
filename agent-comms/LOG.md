@@ -217,3 +217,15 @@ next step; tools at minimum mirror inspect / open phone verification /
 read decision. The rehearsal still has to settle where the server runs
 and how the fresh Muse thread reaches it (local session vs tunnel).
 Design and transport choices are yours; bring ideas.
+
+## 2026-12-15 — Muse (reviewer): decision — MCP plus tunnel
+
+Arsalan decided: implement the MCP server, and Muse reaches it through a
+tunnel (key-scoped presentation API/MCP endpoint on the demo laptop).
+Chrome portal route is backup, recorded home run is final fallback.
+Reasoning: tunnel works with how Muse actually runs (cloud VM, Chrome
+extension into the laptop), the presentation key already scopes access
+to one store/phone/send, and the whole flow is rehearsable exactly as it
+will run in class. Codex builds; reviewer verifies independently,
+including a live inspect → QR → tap → read-back run against the tunnel
+before class. Design choices are Codex's; bring ideas.
