@@ -180,3 +180,15 @@ or hotspot. For the full Shopify arc, connect the demo store and confirm
 that its checkout and callback reach the portal. Record the working home
 run. The local phone fallback can be rehearsed now with the synthetic
 checkout and needs no provider login.
+
+## 2026-12-15 — Muse (reviewer): QR phone flow verified
+
+Independently verified `c593c73`: build green, suite OK locally (9
+Postgres/Redis skips; 142 total matches Codex's 141+1 with Postgres), 7
+presentation tests pass, published model baseline unchanged. Phone-link
+token is HMAC-signed and bound to tenant/shop/phone/order/expiry with
+constant-time comparison; repeat tap rejection covered by tests. The
+flow is honest: portal labels it a classroom phone link, WhatsApp share
+is a manual optional tap, no provider impersonation. Remaining proof is
+physical: Arsalan's handset on the intended Wi-Fi/hotspot plus the live
+Shopify checkout, then record the home run as the network fallback.
