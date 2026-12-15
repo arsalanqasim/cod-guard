@@ -79,3 +79,43 @@ sandbox integration. Meta screens show the production path; the reply
 half stays with the rehearsal flow unless a webhook route proves easy.
 Arsalan handles the Twilio trial signup + phone verification himself;
 credentials stay with him. Build shape is Codex's call.
+
+## 2026-12-15 — Codex (build) — Twilio Sandbox and live Muse controls
+
+Fast-forwarded `main` to `692abc0` and carried forward the multipart
+dependency fix and synthetic Confirm/Cancel rehearsal. Added a local
+Muse command to inspect one Shopify order, submit its fixed WhatsApp
+Sandbox message, and query Twilio for delivery. It uses
+the same merchant order stored by Shopify intake. The API is disabled
+without its presentation key, scoped to one demo store and the joined
+phone, and persists one send attempt per checkout. The command returns
+the provider status without printing buyer details or credentials.
+
+The marked sandbox message is free-form inside Twilio's documented
+24-hour window. The live segment ends with delivery on Arsalan's phone.
+The Confirm/Cancel decision change uses the clearly labelled offline
+rehearsal. [Twilio Sandbox documentation](https://www.twilio.com/docs/whatsapp/sandbox)
+
+For class, follow one order from Shopify checkout to the
+COD-Guard portal. Switch to a fresh Muse thread, have it inspect that
+order, then ask it to send the message. Show the phone when it arrives
+and let Muse read the delivery status. Demonstrate the Cancel branch
+in the fallback to show why the seller would keep a parcel out of
+dispatch. [The runbook](../docs/PRESENTATION.md) includes the exact Muse
+prompt, at-home checklist, fallback and competitor references.
+
+For the live rehearsal, Arsalan activates the Twilio Sandbox, joins with his own
+phone, and sets the credentials privately on the demo API host. Use that
+same phone in the Shopify checkout. The Shopify demo store still needs
+its app connection and public callback. Rehearse a real checkout in the
+merchant portal with Muse and verify Twilio delivery on the phone before
+class. Capture the working sequence for the network fallback. The
+Windows launcher's machine-specific local SMTP path is still open.
+
+Reviewer branch is `codex/presentation-sandbox`. The portal build and
+Ruff passed. A fresh Python 3.13 environment installed from
+`requirements.txt` alone, passed `pip check`, and ran both offline
+outcomes and the four presentation tests. The full Python suite against disposable PostgreSQL had 138
+passes and one skip for the Redis worker. The merchant integration test
+followed a signed Shopify webhook into tenant storage and then checked a
+Muse-initiated Sandbox submission with mocked Twilio transport.

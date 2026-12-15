@@ -1,0 +1,85 @@
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+from scripts import presentation_agent, rehearse_presentation as demo
+import presentation_routes
+
+
+class PresentationTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.object(demo.api.service, "STATE_PATH", Path(folder) / "state.json"))
+        self.enterContext(patch.dict(os.environ, {
+            "COD_GUARD_DATABASE_URL": "",
+            "COD_GUARD_SHOPIFY": json.dumps({demo.STORE: {
+                "tenant_id": demo.TENANT, "secret": demo.SHOP_SECRET,
+                "cod_gateway": demo.GATEWAY, "allow_protected_fields": True,
+            }}),
+            "COD_GUARD_OPERATORS": json.dumps({"setup": {"tenant_id": demo.TENANT, "key": demo.OPERATOR_KEY}}),
+            "COD_GUARD_PRESENTATION_KEY": "a" * 43,
+            "COD_GUARD_PRESENTATION_TENANT": demo.TENANT,
+            "COD_GUARD_PRESENTATION_SHOP": demo.STORE,
+            "COD_GUARD_PRESENTATION_PHONE": f"+{demo.PHONE}",
+            "COD_GUARD_PRESENTATION_TWILIO_SID": "AC" + "b" * 32,
+            "COD_GUARD_PRESENTATION_TWILIO_TOKEN": "c" * 32,
+        }))
+        with TestClient(demo.api.app, headers={"Authorization": f"Bearer {demo.OPERATOR_KEY}"}) as client:
+            demo.shopify_checkout(client)
+        self.client = self.enterContext(TestClient(demo.api.app, headers={"Authorization": "Bearer " + "a" * 43}))
+        self.provider = self.enterContext(patch.object(presentation_routes, "_provider"))
+        self.sid = "SM" + "d" * 32
+
+    def test_muse_commands_send_once_and_report_actual_provider_status(self):
+        inspect = presentation_agent.command(self.client, "inspect", "1001")
+        self.assertEqual(inspect["queue_status"], "open")
+        self.assertNotIn("phone", inspect)
+        self.assertEqual(presentation_agent.command(self.client, "delivery", "1001")["status"], "not_submitted")
+        self.provider.side_effect = [
+            httpx.Response(201, json={"sid": self.sid, "status": "queued"}),
+            httpx.Response(200, json={"sid": self.sid, "status": "delivered"}),
+        ]
+        self.assertEqual(presentation_agent.command(self.client, "send", "1001")["status"], "queued")
+        self.assertEqual(self.provider.call_args.kwargs["data"], {
+            "From": presentation_routes.SANDBOX, "To": f"whatsapp:+{demo.PHONE}",
+            "Body": "COD-Guard classroom demo (Twilio Sandbox): please confirm or cancel test order 1001.",
+        })
+        self.assertEqual(self.client.post("/presentation/orders/1001/send").status_code, 409)
+        for _ in range(2):
+            self.assertEqual(presentation_agent.command(self.client, "delivery", "1001")["status"], "delivered")
+        self.assertEqual([call.args[0] for call in self.provider.call_args_list], ["POST", "GET"])
+
+    def test_key_store_and_recipient_boundaries_precede_provider_call(self):
+        with TestClient(demo.api.app) as unauthenticated:
+            self.assertEqual(unauthenticated.post("/presentation/orders/1001/send").status_code, 401)
+        with patch.dict(os.environ, COD_GUARD_PRESENTATION_KEY=""):
+            self.assertEqual(self.client.post("/presentation/orders/1001/send").status_code, 404)
+        with patch.dict(os.environ, COD_GUARD_PRESENTATION_SHOP="other.myshopify.com"):
+            self.assertEqual(self.client.post("/presentation/orders/1001/send").status_code, 404)
+        with patch.dict(os.environ, COD_GUARD_PRESENTATION_PHONE="+923000000001"):
+            self.assertEqual(self.client.post("/presentation/orders/1001/send").status_code, 409)
+        self.provider.assert_not_called()
+
+    def test_ambiguous_provider_timeout_blocks_repeat(self):
+        self.provider.side_effect = httpx.ReadTimeout("simulated network interruption")
+        self.assertEqual(presentation_agent.command(self.client, "send", "1001")["status"], "unconfirmed")
+        self.assertEqual(self.client.post("/presentation/orders/1001/send").status_code, 409)
+        self.assertEqual(presentation_agent.command(self.client, "delivery", "1001")["status"], "unconfirmed")
+        self.provider.assert_called_once()
+
+    def test_rejected_and_failed_delivery_remain_distinct(self):
+        self.provider.side_effect = [
+            httpx.Response(201, json={"sid": self.sid, "status": "queued"}),
+            httpx.Response(200, json={"sid": self.sid, "status": "failed", "error_code": 63015}),
+        ]
+        self.assertEqual(presentation_agent.command(self.client, "send", "1001")["status"], "queued")
+        delivery = presentation_agent.command(self.client, "delivery", "1001")
+        self.assertEqual((delivery["status"], delivery["error_code"]), ("failed", 63015))
+        self.assertEqual(presentation_routes._provider_state(httpx.Response(400, json={"code": 63015})),
+                         (None, "rejected", 63015))

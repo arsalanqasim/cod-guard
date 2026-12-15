@@ -23,6 +23,7 @@ import merchant_shopify_privacy
 import merchant_verification
 import merchant_woo
 import platform_jobs
+import presentation_routes
 from platform_data import database_url
 from order_intake import MAX_CSV_BYTES, IdempotencyConflict, import_orders
 from records import DEMO_TENANT, StateUnavailable
@@ -59,6 +60,7 @@ app.include_router(courier_router)
 app.include_router(shopify_router)
 app.include_router(social_router)
 app.include_router(network_router)
+app.include_router(presentation_routes.router)
 voice_jobs = JobQueue(workers=VOICE_WORKERS, capacity=4, ttl_seconds=600)
 REPLY_PHONE = re.compile(r"(?<!\w)(?:\+?92|0)[ ()-]*3(?:[ ()-]*[0-9]){9}(?![0-9])")
 

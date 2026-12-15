@@ -13,6 +13,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 
+import httpx
 import psycopg
 from fastapi.testclient import TestClient
 from psycopg import sql
@@ -209,6 +210,22 @@ class MerchantPlatformTests(unittest.TestCase):
                                         content=body).status_code, 401)
             imported = seller.post(f"/providers/shopify/webhooks/{shop}/{callback}", headers=signed, content=body)
             self.assertEqual(imported.json(), {"imported": 1})
+        key = token_urlsafe(32)
+        demo_headers = {"Authorization": f"Bearer {key}"}
+        demo_order = "/presentation/orders/4102"
+        with patch.dict(os.environ, {
+            "COD_GUARD_PRESENTATION_KEY": key, "COD_GUARD_PRESENTATION_TENANT": tenant,
+            "COD_GUARD_PRESENTATION_SHOP": shop, "COD_GUARD_PRESENTATION_PHONE": "+923001234567",
+            "COD_GUARD_PRESENTATION_TWILIO_SID": "AC" + "a" * 32,
+            "COD_GUARD_PRESENTATION_TWILIO_TOKEN": "b" * 32,
+        }), patch.object(service, "STATE_PATH", self.folder / "presentation" / "state.json"), \
+                patch("presentation_routes._provider", return_value=httpx.Response(
+            201, json={"sid": "SM" + "c" * 32, "status": "queued"},
+        )) as provider:
+            agent = self.client()
+            self.assertEqual(agent.get(demo_order, headers=demo_headers).json()["queue_status"], "open")
+            self.assertEqual(agent.post(f"{demo_order}/send", headers=demo_headers).json()["status"], "queued")
+            self.assertEqual(provider.call_args.kwargs["data"]["To"], "whatsapp:+923001234567")
         self.assertEqual(seller.put(f"/merchant/shopify/{shop}/holds", json={"enforce": True}).status_code, 200)
         order_id = seller.get("/orders?search=4102").json()[0]["order_id"]
         self.assertEqual(seller.post(f"/orders/{order_id}/verify", json={"text": "yes"}).status_code, 200)
