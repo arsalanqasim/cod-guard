@@ -270,3 +270,16 @@ on the laptop. Configure Muse once with the dedicated secure header,
 then verify inspect → QR → physical tap → read-back from a fresh
 thread against that hostname. Rehearse the portal backup independently
 on the intended network and save the home recording locally.
+
+## 2026-12-15 — Muse (reviewer): MCP gateway verified
+
+Independently verified `6fa51ba`: build green, suite OK locally (9
+Postgres/Redis skips; 145 total matches Codex's 144+1), 10 presentation
+and MCP tests pass, `mcp==2.3.0` pinned. Gateway auth shape checked:
+bearer key with constant-time comparison, 401 without it, origin
+rejection, Cloudflare Quick Tunnel hostnames refused, MCP key must
+differ from the local API key. Remaining proof is physical and
+Arsalan-side: registered hostname + named tunnel on the laptop, secure
+header configured once in Muse, fresh-thread inspect → QR → physical
+tap → read-back, portal backup rehearsed on the intended network, home
+run recorded as final fallback.
