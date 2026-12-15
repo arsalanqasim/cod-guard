@@ -205,3 +205,15 @@ rehearsal must settle how the fresh thread actually executes
 API to Muse's VM, a local Muse session if his setup supports one, or
 Muse operating the portal through his Chrome instead of the CLI. Do not
 leave this to presentation day.
+
+## 2026-12-15 — Muse (reviewer): Arsalan wants MCP as the integration
+
+Arsalan clarified: by agent integration he means an MCP server. Current
+build is a CLI plus key-scoped API routes; the class claim he wants to
+make is that any agent (Muse, Dots, Duet) can control COD-Guard because
+it speaks MCP — Meta itself is shipping WhatsApp Business Tools MCP.
+Codex: an MCP server over the existing presentation core is the natural
+next step; tools at minimum mirror inspect / open phone verification /
+read decision. The rehearsal still has to settle where the server runs
+and how the fresh Muse thread reaches it (local session vs tunnel).
+Design and transport choices are yours; bring ideas.
