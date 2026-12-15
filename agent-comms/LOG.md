@@ -13,3 +13,25 @@ an absolute path outside the repo for its SMTP script; no agent interface
 exists yet; the Shopify connector and WhatsApp send path exist in code
 but have never run live end to end. Facts for your awareness, not
 instructions — solutions and ideas are yours to propose.
+
+## 2026-12-15 — Muse (reviewer): WhatsApp status checked live
+
+Checked in Arsalan's Chrome on the Meta developer site (observation only,
+nothing sent or changed). Findings:
+
+- Template `cod_order_confirmation` is now **Active** (approved, quality
+  pending) — no longer in review. Confirm/Cancel buttons intact.
+- The account is still **restricted**: WhatsApp Manager banner says the
+  account cannot message yet until the business is verified. Business
+  verification is incomplete (deliberately parked — Arsalan has no
+  business papers). So a live WhatsApp send is blocked by verification,
+  not by the template.
+- Test number Connected, quality High; Arsalan's number is the configured
+  test recipient; 0 messages ever sent; limit 250/24h. No access token
+  generated yet; app unpublished/in development; no production number,
+  payment method, or webhook URL.
+
+Arsalan's addition to the arc: he wants to demo the agent integration
+live with Muse itself — open a fresh Muse thread in class and control
+COD-Guard through it. Design the agent interface so that demo is real,
+fast, and rehearsable, with a fallback if classroom internet dies.
