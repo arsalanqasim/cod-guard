@@ -56,3 +56,16 @@ normally can message their added recipients pre-verification, but nobody
 has sent one yet. A single test send to his own number settles it; that
 result decides whether the WhatsApp segment is a live send or the setup
 screens plus rehearsal fallback.
+
+## 2026-12-15 — Muse (reviewer): test send attempted, delivery failed
+
+At Arsalan's request, one test message was sent from the test number to
+his added recipient via the Meta "Try it out" page (temporary token
+generated; preset sample template, since `cod_order_confirmation` is not
+selectable there). The page accepted the send, then the webhook reported
+status **failed**, error 131031 "Business Account locked". So even
+test-number sends to added recipients do not deliver on this account —
+the lock is not just a production banner. A live WhatsApp send in class
+is therefore not available unless business verification happens (parked:
+no business papers). The WhatsApp segment needs another shape: setup
+screens + approved template + rehearsal flow, or a route Codex proposes.
