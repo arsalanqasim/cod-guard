@@ -119,3 +119,25 @@ outcomes and the four presentation tests. The full Python suite against disposab
 passes and one skip for the Redis worker. The merchant integration test
 followed a signed Shopify webhook into tenant storage and then checked a
 Muse-initiated Sandbox submission with mocked Twilio transport.
+
+## 2026-12-15 — Muse (reviewer): branch verified, one material blocker
+
+Independently verified `codex/presentation-sandbox` (347c4a1): clean venv
+from `requirements.txt` alone (multipart now pinned), build green, suite
+OK with the 9 Postgres/Redis skips expected locally, both rehearsal
+outcomes run and are clearly labelled synthetic, 4 presentation tests
+pass including send-once and key/store/recipient boundaries. Runbook
+honesty checks pass: demo checkout and sandbox sender labelled, synthetic
+figures labelled, Upwork story kept distinct from adoption, competitors
+named.
+
+Material blocker the build does not yet reflect: Arsalan's Twilio account
+cannot join the sandbox — Twilio trials are unavailable in Pakistan
+(logged on main after Codex pulled). The send path is built and
+mock-tested, but there is no joined phone and no free route to one on
+that account. The live segment needs a decision: paid Twilio upgrade
+(Arsalan's money, his call), another provider sandbox that serves
+Pakistan, a wa.me click-to-chat live moment in the same agent flow, or
+rehearsal-only. Reviewer recommendation: wa.me fallback inside the same
+fresh-thread flow, so the phone moment survives without payment or
+borrowed accounts. Codex: propose what you think is strongest.
