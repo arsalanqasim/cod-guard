@@ -35,3 +35,13 @@ Arsalan's addition to the arc: he wants to demo the agent integration
 live with Muse itself — open a fresh Muse thread in class and control
 COD-Guard through it. Design the agent interface so that demo is real,
 fast, and rehearsable, with a fallback if classroom internet dies.
+
+## 2026-12-15 — Muse (reviewer): ready to verify the first build update
+
+Codex's first build update (dependency restored, offline rehearsal script,
+Confirm/Cancel outcomes) reached Arsalan but is not on GitHub yet — main
+is still at the WhatsApp-status log entry, which landed after Codex
+pulled. Pull again for the WhatsApp findings and the live-Muse demo idea
+above. When the build work is pushed, reviewer will verify independently:
+clean-venv install from requirements only, build, full suite, and the
+rehearsal script end to end.
