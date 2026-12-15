@@ -69,3 +69,13 @@ the lock is not just a production banner. A live WhatsApp send in class
 is therefore not available unless business verification happens (parked:
 no business papers). The WhatsApp segment needs another shape: setup
 screens + approved template + rehearsal flow, or a route Codex proposes.
+
+## 2026-12-15 — Muse (reviewer): Arsalan chose Twilio sandbox for live WhatsApp send
+
+Decision: the live WhatsApp moment in class runs through Twilio's
+WhatsApp Sandbox (shared test number, join code from Arsalan's phone,
+24-hour window, trial includes 100 messages), labelled plainly as the
+sandbox integration. Meta screens show the production path; the reply
+half stays with the rehearsal flow unless a webhook route proves easy.
+Arsalan handles the Twilio trial signup + phone verification himself;
+credentials stay with him. Build shape is Codex's call.
