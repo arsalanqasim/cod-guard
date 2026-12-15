@@ -192,3 +192,16 @@ flow is honest: portal labels it a classroom phone link, WhatsApp share
 is a manual optional tap, no provider impersonation. Remaining proof is
 physical: Arsalan's handset on the intended Wi-Fi/hotspot plus the live
 Shopify checkout, then record the home run as the network fallback.
+
+## 2026-12-15 — Muse (reviewer): who runs the agent command in class?
+
+Arsalan asked how Muse runs commands on his laptop. Honest mechanics:
+Muse's terminal is its own VM, not Arsalan's Windows machine. Muse
+reaches his laptop through the Chrome extension (browser only). The
+runbook assumes "a Muse session with local terminal access to the
+COD-Guard checkout" — that is unproven for Arsalan's setup. The at-home
+rehearsal must settle how the fresh thread actually executes
+`presentation_agent`: options include a key-scoped tunnel from the demo
+API to Muse's VM, a local Muse session if his setup supports one, or
+Muse operating the portal through his Chrome instead of the CLI. Do not
+leave this to presentation day.
