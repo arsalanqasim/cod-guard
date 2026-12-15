@@ -76,11 +76,33 @@ export function OrderPane({ summary, merchant }: { summary: Order; merchant: Mem
               {message.at ? <time dateTime={message.at}>{localTime.format(new Date(message.at))}</time> : null}</span>
           </li>)}</ul> : <p className="muted">No buyer replies recorded.</p>}
       </section>
+      {data.presentation_phone_available && data.source_order_id &&
+        <ClassroomPhone key={data.order_id} externalId={data.source_order_id} />}
       {available && !data.verified && <BuyerContact path={path} tenant={merchant.tenant_id} />}
       {available && <ReviewActions path={path} order={data} tenant={merchant.tenant_id} onChange={refresh} />}
       <ShipmentTools path={path} tenant={merchant.tenant_id} outcome={data.outcome} />
     </>}
   </article>
+}
+
+function ClassroomPhone({ externalId }: { externalId: string }) {
+  const qr = useMutation({
+    mutationFn: async () => (await request<{ qr_png: string; phone_url: string }>(
+      `/presentation/portal/orders/${encodeURIComponent(externalId)}/phone`, { method: 'POST' },
+    )).data,
+  })
+  return <section className="detail-section">
+    <h3>Classroom phone verification</h3>
+    <Button variant="outline" size="sm" onClick={() => qr.mutate()} disabled={qr.isPending}>
+      {qr.isPending ? 'Creating QR…' : qr.data ? 'Create a fresh QR' : 'Open phone QR'}
+    </Button>
+    {qr.error && <Failure error={qr.error} />}
+    {qr.data && <div className="classroom-phone">
+      <img src={qr.data.qr_png} alt="QR code for the classroom order verification page" width={232} height={232} />
+      <p>Scan the code with the presentation phone within five minutes.</p>
+      <a href={qr.data.phone_url} target="_blank" rel="noreferrer">Open buyer page</a>
+    </div>}
+  </section>
 }
 
 function ReviewActions({ path, order, tenant, onChange }: {

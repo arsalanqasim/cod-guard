@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import hmac
+import os
 import re
 from time import time
 from typing import Annotated, Literal
@@ -9,10 +10,13 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Form, HTTPException, Path
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from backend.app.presentation_link import PAGE_HEADERS, TOKEN_PATTERN
+from backend.app.presentation_card import qr_image
+from backend.app.presentation_link import PAGE_HEADERS, TOKEN_PATTERN, presentation_origin
+from merchant_integration_routes import owner_write
+from operators import Operator
 import service
 from presentation_routes import OrderNumber, Presentation, _can_send, _order, linked_order_id, presentation, presentation_settings
-from records import select_orders, write
+from records import connect, select_orders, write
 from storage import update_state
 
 
@@ -81,14 +85,50 @@ button:focus-visible {{ outline: 3px solid #935416; outline-offset: 3px; }}
 </html>''', headers=PAGE_HEADERS, status_code=status_code)
 
 
-@router.post("/orders/{external_id}/phone")
-def issue(external_id: OrderNumber, config: Presentation = Depends(presentation)):
+def _issue(external_id, config):
     if not _can_send(config, *_order(config, external_id)):
         raise HTTPException(409, "Use an open and unreviewed COD checkout with the presentation phone")
     expires = int(time()) + TTL_SECONDS
     signature = _signature(config, external_id, expires)
-    return JSONResponse({"mode": "classroom_phone_link", "expires_in_seconds": TTL_SECONDS,
-                         "path": f"/presentation/verify/{external_id}.{expires}.{signature}"},
+    return {"mode": "classroom_phone_link", "expires_in_seconds": TTL_SECONDS,
+            "path": f"/presentation/verify/{external_id}.{expires}.{signature}"}
+
+
+@router.post("/orders/{external_id}/phone")
+def issue(external_id: OrderNumber, config: Presentation = Depends(presentation)):
+    return JSONResponse(_issue(external_id, config), headers={"Cache-Control": "no-store"})
+
+
+def portal_phone_available(order, assessment, operator):
+    if operator.role != "owner" or not (origin := os.environ.get("COD_GUARD_PRESENTATION_PHONE_ORIGIN")):
+        return False
+    external_id = order.get("source_order_id")
+    if order["data_source"] != "SHOPIFY" or not external_id:
+        return False
+    try:
+        presentation_origin(origin, allow_lan=True)
+        config = presentation_settings()
+        if operator.tenant_id != config.tenant or not _can_send(config, order, assessment):
+            return False
+        with connect(service.STATE_PATH, tenant_id=config.tenant) as db:
+            return linked_order_id(db, config, external_id) == order["order_id"]
+    except (HTTPException, ValueError):
+        return False
+
+
+@router.post("/portal/orders/{external_id}/phone")
+def portal_issue(external_id: OrderNumber, operator: Operator = Depends(owner_write)):
+    config = presentation_settings()
+    if operator.tenant_id != config.tenant:
+        raise HTTPException(404, "Classroom phone verification is unavailable for this store")
+    try:
+        origin = presentation_origin(os.environ.get("COD_GUARD_PRESENTATION_PHONE_ORIGIN", ""), allow_lan=True)
+    except ValueError:
+        raise HTTPException(503, "Configure the classroom phone relay first") from None
+    issued = _issue(external_id, config)
+    phone_url = origin + issued["path"]
+    return JSONResponse({"phone_url": phone_url, "qr_png": qr_image(phone_url),
+                         "expires_in_seconds": issued["expires_in_seconds"]},
                         headers={"Cache-Control": "no-store"})
 
 

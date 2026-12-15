@@ -1,22 +1,16 @@
 """Call COD-Guard's demo controls from the presentation machine."""
 
 import argparse
-from base64 import b64encode
-from html import escape
-from io import BytesIO
 import json
 import os
 from pathlib import Path
 import re
 import sys
-from urllib.parse import urlencode, urlsplit
 import webbrowser
 
 import httpx
-import qrcode
-from qrcode.image.pure import PyPNGImage
-
-from backend.app.presentation_link import local_ip
+from backend.app.presentation_card import render_card
+from backend.app.presentation_link import presentation_origin
 
 
 KEY_FILE = Path(__file__).resolve().parents[1] / ".env.presentation-agent"
@@ -34,35 +28,9 @@ def command(client, action, order):
 
 
 def phone_card(order, origin, issued, output):
-    parts = urlsplit(origin)
-    if (parts.scheme != "http" or parts.path not in ("", "/") or parts.username or not parts.port
-            or parts.query or parts.fragment):
-        raise ValueError("Use the relay origin, for example http://192.168.1.20:8011")
-    host = local_ip(parts.hostname)
-    link = f"http://{host}:{parts.port}{issued['path']}"
-    whatsapp = "https://wa.me/?" + urlencode({"text": f"COD-Guard classroom test order {order}: {link}"})
-    with BytesIO() as png:
-        qrcode.make(link, image_factory=PyPNGImage).save(png)
-        data = b64encode(png.getvalue()).decode("ascii")
+    link = presentation_origin(origin, allow_lan=True) + issued["path"]
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(f'''<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Verify test order | COD-Guard</title>
-<style>
-*{{box-sizing:border-box}}body{{margin:0;background:#edf4f2;color:#162f2d;font:1rem/1.5 'Segoe UI',system-ui,sans-serif}}
-main{{width:min(92%,66rem);margin:clamp(1rem,8vh,6rem) auto;border:1px solid #b6ccc5;border-radius:1.25rem;
-overflow:hidden;background:#fcfffd}}header{{padding:1rem 2rem;background:#143e38;color:#fff;font-weight:750}}
-article{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:2rem;
-padding:clamp(1.25rem,5vw,4rem);align-items:center}}h1{{font:700 clamp(2.4rem,5vw,4rem)/1 Georgia,serif;margin:.6rem 0 1rem}}
-strong{{color:#0c594d}}p{{color:#3d5c56;max-width:32ch}}img{{width:min(100%,23rem);justify-self:center;border:1px solid #b6ccc5}}
-a{{color:#0c594d;display:inline-block;margin:0 1rem .6rem 0;text-underline-offset:.18em;font-weight:650}}
-</style><main><header>COD-Guard</header><article><section>
-<strong>Classroom test order #{escape(order)}</strong><h1>Verify on your phone</h1>
-<p>Join the same Wi-Fi as this laptop, then scan the code. The link is valid for five minutes.</p>
-<a href="{escape(link)}" rel="noreferrer">Open buyer page</a>
-<a href="{escape(whatsapp)}" target="_blank" rel="noreferrer">Share manually in WhatsApp</a>
-</section><img alt="QR code for the buyer verification page" src="data:image/png;base64,{data}">
-</article></main></html>''', encoding="utf-8")
+    output.write_text(render_card(order, link), encoding="utf-8")
     return output.resolve()
 
 

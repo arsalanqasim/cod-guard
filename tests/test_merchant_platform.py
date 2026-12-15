@@ -216,6 +216,7 @@ class MerchantPlatformTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "COD_GUARD_PRESENTATION_KEY": key, "COD_GUARD_PRESENTATION_TENANT": tenant,
             "COD_GUARD_PRESENTATION_SHOP": shop, "COD_GUARD_PRESENTATION_PHONE": "+923001234567",
+            "COD_GUARD_PRESENTATION_PHONE_ORIGIN": "http://192.168.1.20:8011",
             "COD_GUARD_PRESENTATION_TWILIO_SID": "AC" + "a" * 32,
             "COD_GUARD_PRESENTATION_TWILIO_TOKEN": "b" * 32,
         }), patch.object(service, "STATE_PATH", self.folder / "presentation" / "state.json"), \
@@ -224,6 +225,15 @@ class MerchantPlatformTests(unittest.TestCase):
         )) as provider:
             agent = self.client()
             self.assertEqual(agent.get(demo_order, headers=demo_headers).json()["queue_status"], "open")
+            internal_id = seller.get("/orders?search=4102").json()[0]["order_id"]
+            detail = seller.get(f"/orders/{internal_id}").json()
+            self.assertTrue(detail["presentation_phone_available"])
+            portal_path = "/presentation/portal/orders/4102/phone"
+            self.assertEqual(agent.post(portal_path, headers=demo_headers).status_code, 401)
+            portal_link = seller.post(portal_path)
+            self.assertEqual(portal_link.status_code, 200, portal_link.text)
+            self.assertTrue(portal_link.json()["qr_png"].startswith("data:image/png;base64,"))
+            self.assertTrue(portal_link.json()["phone_url"].startswith("http://192.168.1.20:8011/"))
             self.assertEqual(agent.post(f"{demo_order}/send", headers=demo_headers).json()["status"], "queued")
             self.assertEqual(provider.call_args.kwargs["data"]["To"], "whatsapp:+923001234567")
             existing_jobs = self.integration_rows(tenant, "shopify_writeback")

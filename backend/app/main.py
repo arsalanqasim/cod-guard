@@ -152,6 +152,8 @@ def order_detail(order_id: str, response: Response, reveal_phone: bool = False,
                 or assessment["needs_review"] or assessment["outcome"] or assessment["queue_status"] != "open"):
             raise HTTPException(404, "Order not found")
         return _packing_order(order)
+    if presentation_phone.portal_phone_available(order, assessment, operator):
+        assessment["presentation_phone_available"] = True
     if reveal_phone:
         service.record_access(operator.tenant_id, operator.actor, "phone_read", order_id=order_id)
     else:

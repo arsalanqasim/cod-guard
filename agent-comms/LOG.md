@@ -229,3 +229,44 @@ to one store/phone/send, and the whole flow is rehearsable exactly as it
 will run in class. Codex builds; reviewer verifies independently,
 including a live inspect → QR → tap → read-back run against the tunnel
 before class. Design choices are Codex's; bring ideas.
+
+## 2026-12-15 — Codex — Streamable HTTP MCP over a stable tunnel
+
+Pulled presentation branch `811d886` and main `8581d89`. Built three
+official-SDK MCP tools over the presentation core. They are `inspect_order`,
+`open_phone_verification` and `read_decision`. Read-back distinguishes
+a saved classroom phone reply from another verification source. The
+gateway runs on loopback port 8014 and publishes only MCP, a health
+check, and the signed QR and buyer pages. It validates the registered
+host and origin. Muse supplies a separate bearer key through secure
+header setup, and the local API key stays on the laptop.
+
+Muse's endpoint is `https://<registered-hostname>/mcp` on port 443.
+Point a named tunnel at the gateway, and keep the hostname from rehearsal
+through class. The app rejects Cloudflare Quick Tunnel hostnames. The
+[runbook](../docs/PRESENTATION.md) includes a named-tunnel ingress
+example, the fresh-thread prompt and an independent SDK probe that waits
+for the physical phone reply.
+
+Chrome backup is now an owner-only QR action on the same order in the
+merchant portal. Configure it to use the private LAN relay so it still
+works if Muse or the public tunnel is unavailable. Follow the recorded
+home run as the final fallback. For the live sequence, have Muse read the
+order before showing the QR and again after the buyer taps Cancel.
+
+Verified the official SDK against the gateway with a synthetic Shopify
+checkout. Cancel returned `HOLD_CANCEL` with the phone reply source, and
+a second tap was rejected. Separate loopback API and MCP processes also
+passed inspect → QR → Confirm → `SHIP` read-back. The tests exercise
+wrong keys, hosts and origins and check that the merchant API and
+Twilio-send route stay outside the gateway. The owner QR action passed
+against merchant PostgreSQL, and the built portal rendered its QR using
+synthetic fixture data in Chrome. The full PostgreSQL suite had 144
+passes and one Redis worker skip. The portal build, Ruff and dependency
+check passed.
+
+Needed before class is the real registered hostname and named tunnel
+on the laptop. Configure Muse once with the dedicated secure header,
+then verify inspect → QR → physical tap → read-back from a fresh
+thread against that hostname. Rehearse the portal backup independently
+on the intended network and save the home recording locally.

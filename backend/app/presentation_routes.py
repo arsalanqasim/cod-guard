@@ -80,13 +80,17 @@ def linked_order_id(db, config, external_id):
     raise HTTPException(404, "Shopify order not found in the presentation store")
 
 
-def _order(config, external_id):
+def _order_snapshot(config, external_id):
     with connect(service.STATE_PATH, tenant_id=config.tenant) as db:
         order_id = linked_order_id(db, config, external_id)
     try:
-        return service.order_detail(order_id, config.tenant)[:2]
+        return service.order_detail(order_id, config.tenant)
     except KeyError:
         raise HTTPException(404, "Shopify order not found in the presentation store") from None
+
+
+def _order(config, external_id):
+    return _order_snapshot(config, external_id)[:2]
 
 
 def _can_send(config, order, assessment):
@@ -145,8 +149,11 @@ def _provider_state(response):
 
 @router.get("/orders/{external_id}")
 def inspect(external_id: OrderNumber, config: Presentation = Depends(presentation)):
-    _, assessment = _order(config, external_id)
+    _, assessment, conversation = _order_snapshot(config, external_id)
     result = {field: assessment[field] for field in ("decision", "queue_status", "verified", "needs_review", "intent")}
+    revision = assessment["decision_revision"]
+    result["verification_source"] = next((reply["source"] for reply in reversed(conversation)
+                                          if reply["decision_revision"] == revision), None)
     if action := assessment.get("next_action"):
         result["next_action"] = {field: action[field] for field in ("title", "reason")}
     return {"shopify_order_id": external_id, **result}

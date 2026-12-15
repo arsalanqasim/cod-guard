@@ -202,6 +202,9 @@ textarea::placeholder, input::placeholder { color: var(--muted-ink); }
 .csv-header { color: var(--muted-ink); white-space: normal; overflow-wrap: anywhere; font-size: .91rem; }
 
 .connections-dialog[data-slot="dialog-content"] { max-width: min(46rem, calc(100% - 2rem)); max-height: 88dvh; overflow: auto; }
+.classroom-phone { display: grid; justify-items: start; gap: .5rem; margin-top: .75rem; }
+.classroom-phone img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); background: white; }
+.classroom-phone a { text-decoration: underline; text-underline-offset: .18em; }
 .connection-tabs { padding-inline: 0; }
 .connection-stack { display: grid; gap: 1rem; }
 .connection-stack h3 { font-size: 1.22rem; margin-bottom: .32rem; }

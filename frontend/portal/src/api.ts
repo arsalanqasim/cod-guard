@@ -27,6 +27,7 @@ export type Order = {
   storefront_conflict?: boolean
   needs_review?: boolean
   verified?: boolean
+  presentation_phone_available?: boolean
   queue_status: 'open' | 'closed_cancelled' | 'out_of_cod_scope' | 'closed_at_source'
   outcome?: 'delivered' | 'returned' | 'refused' | null
   reasons?: string[]

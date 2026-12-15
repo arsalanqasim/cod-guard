@@ -3,11 +3,35 @@
 import argparse
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Path, Request, Response
+from fastapi import FastAPI, Path, Request, Response
 import httpx
 import uvicorn
 
 from backend.app.presentation_link import PAGE_HEADERS, TOKEN_PATTERN, local_ip
+
+
+async def forward_phone(request, token, api_port, *, transport=None):
+    body = None
+    headers = {}
+    if request.method == "POST":
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 32:
+                return Response("Phone reply is too large", 413, headers=PAGE_HEADERS)
+            body.extend(chunk)
+        if body not in (b"choice=confirm", b"choice=cancel"):
+            return Response("Select Confirm or Cancel", 422, headers=PAGE_HEADERS)
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=8, transport=transport) as client:
+            upstream = await client.request(
+                request.method, f"http://127.0.0.1:{api_port}/presentation/verify/{token}",
+                content=bytes(body) if body is not None else None, headers=headers,
+            )
+    except httpx.HTTPError:
+        return Response("COD-Guard is unavailable on the presentation laptop", 502, headers=PAGE_HEADERS)
+    return Response(upstream.content, status_code=upstream.status_code,
+                    headers=PAGE_HEADERS | {"Content-Type": upstream.headers.get("content-type", "text/plain")})
 
 
 def relay(api_port):
@@ -19,27 +43,7 @@ def relay(api_port):
 
     @app.api_route("/presentation/verify/{token}", methods=["GET", "POST"])
     async def verify(token: Annotated[str, Path(pattern=TOKEN_PATTERN)], request: Request):
-        body = None
-        headers = {}
-        if request.method == "POST":
-            body = bytearray()
-            async for chunk in request.stream():
-                if len(body) + len(chunk) > 32:
-                    raise HTTPException(413, "Phone reply is too large")
-                body.extend(chunk)
-            if body not in (b"choice=confirm", b"choice=cancel"):
-                raise HTTPException(422, "Select Confirm or Cancel")
-            headers["Content-Type"] = "application/x-www-form-urlencoded"
-        try:
-            async with httpx.AsyncClient(trust_env=False, timeout=8) as client:
-                upstream = await client.request(
-                    request.method, f"http://127.0.0.1:{api_port}/presentation/verify/{token}",
-                    content=bytes(body) if body is not None else None, headers=headers,
-                )
-        except httpx.HTTPError:
-            raise HTTPException(502, "COD-Guard is unavailable on the presentation laptop") from None
-        return Response(upstream.content, status_code=upstream.status_code,
-                        headers=PAGE_HEADERS | {"Content-Type": upstream.headers.get("content-type", "text/plain")})
+        return await forward_phone(request, token, api_port)
 
     return app
 
