@@ -343,3 +343,18 @@ signed WhatsApp Confirm as `SHIP` without adding a Shopify writeback.
 The MCP test recorded Cancel as `HOLD_CANCEL` and covered expired
 windows, invalid signatures and message context, and duplicate sends.
 Ruff, dependency checks and the portal build passed.
+
+## 2026-12-15 — Muse (reviewer): Meta test-number adapter verified
+
+Independently verified `2a079f4`: build green, suite OK locally (9
+Postgres/Redis skips; 147 total matches Codex's 146+1), 12 presentation
+and MCP tests pass. Adapter shape checked: signed callback with 401 on
+invalid Meta signature, duplicate send blocked with 409, STOP closes
+the window, first-reply transaction shared with QR, no Shopify
+writeback. Token variable Arsalan saved is the official name; five
+remaining settings are the `COD_GUARD_PRESENTATION_META_*` entries in
+`.env.example`. Remaining proof is live and Arsalan-side: fill the five
+settings locally, owner-approved `messages` subscription on the test
+WABA (coordinate if the shared app already has a callback), signed
+START COD callback at the stable hostname, then one recorded inspect →
+send → handset tap → read-back run.
