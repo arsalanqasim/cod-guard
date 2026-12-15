@@ -80,7 +80,7 @@ def transaction(path, tenant_id=DEMO_TENANT, order_ids=None):
 
 
 @contextmanager
-def update_state(connection, tenant_id, order_ids):
+def update_state(connection, tenant_id, order_ids, *, emit_integrations=True):
     state = state_snapshot(connection, tenant_id, order_ids)
     event_counts = {key: len(events) for key, events in state["events"].items()}
     message_counts = {key: len(messages) for key, messages in state["messages"].items()}
@@ -98,7 +98,7 @@ def update_state(connection, tenant_id, order_ids):
                                        (tenant_id, order_id, event["outcome"]))
             audit(connection, tenant_id, event["actor"], event["kind"],
                   order_id=order_id, reference=str(event["revision"]))
-            if getattr(connection, "encrypted", False):
+            if emit_integrations and getattr(connection, "encrypted", False):
                 fields = {key: event[key] for key in ("revision", "at", "decision", "intent", "needs_review",
                                                      "outcome", "decision_revision") if key in event}
                 kind = "order.outcome" if event["kind"] == "outcome" else "order.decision"

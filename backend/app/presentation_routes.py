@@ -1,4 +1,4 @@
-"""Narrow agent controls for a single Shopify store and Twilio Sandbox recipient."""
+"""Narrow agent controls for a single Shopify demo store and test recipient."""
 
 import hmac
 import os
@@ -25,10 +25,15 @@ OrderNumber = Annotated[str, Path(pattern=r"^[0-9]{1,20}$")]
 
 
 @dataclass(frozen=True, repr=False)
-class Sandbox:
+class Presentation:
     tenant: str
     shop: str
     phone: str
+    key: str
+
+
+@dataclass(frozen=True, repr=False)
+class Sandbox(Presentation):
     account: str
     token: str
 
@@ -37,35 +42,51 @@ class Sandbox:
         return f"https://api.twilio.com/2010-04-01/Accounts/{self.account}/Messages"
 
 
-def sandbox(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+def presentation_settings():
     key = os.environ.get("COD_GUARD_PRESENTATION_KEY", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", key):
         raise HTTPException(404, "Presentation controls are disabled")
-    if not credentials or not credentials.credentials.isascii() or not hmac.compare_digest(credentials.credentials, key):
-        raise HTTPException(401, "Presentation key required", headers={"WWW-Authenticate": "Bearer"})
     tenant = os.environ.get("COD_GUARD_PRESENTATION_TENANT", "")
     shop = os.environ.get("COD_GUARD_PRESENTATION_SHOP", "")
     phone = normalize_phone(os.environ.get("COD_GUARD_PRESENTATION_PHONE"))
+    if (tenant == DEMO_TENANT or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,61}\.myshopify\.com", shop) or not phone):
+        raise HTTPException(503, "Presentation store and test phone configuration is incomplete")
+    return Presentation(tenant, shop, phone, key)
+
+
+def presentation(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    config = presentation_settings()
+    if (not credentials or not credentials.credentials.isascii()
+            or not hmac.compare_digest(credentials.credentials, config.key)):
+        raise HTTPException(401, "Presentation key required", headers={"WWW-Authenticate": "Bearer"})
+    return config
+
+
+def sandbox(config: Presentation = Depends(presentation)):
     account = os.environ.get("COD_GUARD_PRESENTATION_TWILIO_SID", "")
     token = os.environ.get("COD_GUARD_PRESENTATION_TWILIO_TOKEN", "")
-    if (tenant == DEMO_TENANT or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant)
-            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,61}\.myshopify\.com", shop) or not phone
-            or not re.fullmatch(r"AC[0-9a-fA-F]{32}", account) or not re.fullmatch(r"[A-Za-z0-9]{32,128}", token)):
+    if not re.fullmatch(r"AC[0-9a-fA-F]{32}", account) or not re.fullmatch(r"[A-Za-z0-9]{32,128}", token):
         raise HTTPException(503, "Presentation sandbox configuration is incomplete")
-    return Sandbox(tenant, shop, phone, account, token)
+    return Sandbox(config.tenant, config.shop, config.phone, config.key, account, token)
+
+
+def linked_order_id(db, config, external_id):
+    row = db.execute("""SELECT order_id FROM external_orders
+        WHERE tenant_id=? AND channel='SHOPIFY' AND account=? AND external_id=?""",
+                     (config.tenant, config.shop, external_id)).fetchone()
+    if row:
+        return row["order_id"]
+    raise HTTPException(404, "Shopify order not found in the presentation store")
 
 
 def _order(config, external_id):
     with connect(service.STATE_PATH, tenant_id=config.tenant) as db:
-        link = db.execute("""SELECT order_id FROM external_orders
-            WHERE tenant_id=? AND channel='SHOPIFY' AND account=? AND external_id=?""",
-                          (config.tenant, config.shop, external_id)).fetchone()
-    if link:
-        try:
-            return service.order_detail(link["order_id"], config.tenant)[:2]
-        except KeyError:
-            pass
-    raise HTTPException(404, "Shopify order not found in the presentation store")
+        order_id = linked_order_id(db, config, external_id)
+    try:
+        return service.order_detail(order_id, config.tenant)[:2]
+    except KeyError:
+        raise HTTPException(404, "Shopify order not found in the presentation store") from None
 
 
 def _can_send(config, order, assessment):
@@ -123,9 +144,9 @@ def _provider_state(response):
 
 
 @router.get("/orders/{external_id}")
-def inspect(external_id: OrderNumber, config: Sandbox = Depends(sandbox)):
+def inspect(external_id: OrderNumber, config: Presentation = Depends(presentation)):
     _, assessment = _order(config, external_id)
-    result = {field: assessment[field] for field in ("decision", "queue_status", "verified", "needs_review")}
+    result = {field: assessment[field] for field in ("decision", "queue_status", "verified", "needs_review", "intent")}
     if action := assessment.get("next_action"):
         result["next_action"] = {field: action[field] for field in ("title", "reason")}
     return {"shopify_order_id": external_id, **result}

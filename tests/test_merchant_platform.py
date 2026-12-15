@@ -226,6 +226,12 @@ class MerchantPlatformTests(unittest.TestCase):
             self.assertEqual(agent.get(demo_order, headers=demo_headers).json()["queue_status"], "open")
             self.assertEqual(agent.post(f"{demo_order}/send", headers=demo_headers).json()["status"], "queued")
             self.assertEqual(provider.call_args.kwargs["data"]["To"], "whatsapp:+923001234567")
+            existing_jobs = self.integration_rows(tenant, "shopify_writeback")
+            link = agent.post(f"{demo_order}/phone", headers=demo_headers).json()["path"]
+            self.assertEqual(agent.post(link, data={"choice": "confirm"}).status_code, 200)
+            self.assertEqual(agent.get(demo_order, headers=demo_headers).json()["decision"], "SHIP")
+            self.assertEqual(self.integration_rows(tenant, "shopify_writeback"), existing_jobs)
+            self.assertEqual(agent.post(link, data={"choice": "cancel"}).status_code, 409)
         self.assertEqual(seller.put(f"/merchant/shopify/{shop}/holds", json={"enforce": True}).status_code, 200)
         order_id = seller.get("/orders?search=4102").json()[0]["order_id"]
         self.assertEqual(seller.post(f"/orders/{order_id}/verify", json={"text": "yes"}).status_code, 200)

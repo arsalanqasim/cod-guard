@@ -95,11 +95,8 @@ def verify_buyer(client, order_id, choice):
                 headers={"X-Hub-Signature-256": f"sha256={signature}"}).raise_for_status()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reply", choices=("confirm", "cancel"), default="confirm")
-    choice = parser.parse_args().reply
-    settings = {
+def settings():
+    return {
         "COD_GUARD_DATABASE_URL": "",
         "COD_GUARD_DISPATCH_EXPERIMENTS": json.dumps({TENANT: {"next_action": {}}}),
         "COD_GUARD_OPERATORS": json.dumps({"rehearsal": {"tenant_id": TENANT, "key": OPERATOR_KEY}}),
@@ -109,10 +106,16 @@ def main():
         }}),
         "COD_GUARD_WHATSAPP": json.dumps({TENANT: WHATSAPP}),
     }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reply", choices=("confirm", "cancel"), default="confirm")
+    choice = parser.parse_args().reply
     headers = {"Authorization": f"Bearer {OPERATOR_KEY}"}
     print("SYNTHETIC OFFLINE REHEARSAL | Shopify and WhatsApp events are simulated")
     with TemporaryDirectory(prefix="cod-guard-rehearsal-") as folder, \
-            patch.dict(os.environ, settings), \
+            patch.dict(os.environ, settings()), \
             patch.object(api.service, "STATE_PATH", Path(folder) / "state.json"), \
             TestClient(api.app, headers=headers) as client:
         order_id = shopify_checkout(client)

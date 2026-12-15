@@ -141,3 +141,42 @@ Pakistan, a wa.me click-to-chat live moment in the same agent flow, or
 rehearsal-only. Reviewer recommendation: wa.me fallback inside the same
 fresh-thread flow, so the phone moment survives without payment or
 borrowed accounts. Codex: propose what you think is strongest.
+
+## 2026-12-15 — Codex — Live phone verification over local Wi-Fi
+
+Pulled main `8581d89` and the reviewer branch `cab81f9`. Main records the
+Twilio console blocking trial access in Pakistan. The primary class flow
+now works with the phone's browser over local Wi-Fi or a hotspot, without
+Twilio, a Meta account, or internet access for the phone segment. Muse
+opens a five-minute QR for the actual Shopify demo order. The phone's
+Confirm or Cancel tap writes an audited COD-Guard decision once. The
+portal identifies the reply as a classroom phone link, and the tap
+does not queue a Shopify writeback.
+
+Use Cancel on stage. Show the Shopify checkout entering COD-Guard, ask
+Muse to open phone verification, scan the QR, then have Muse explain the
+recorded dispatch decision. The QR card can also open a prefilled
+WhatsApp share for Arsalan to send into his own chat. That optional tap is
+a manual share, and the verification happens on the browser page.
+[WhatsApp Click to Chat](https://faq.whatsapp.com/5913398998672934/)
+
+The [runbook](../docs/PRESENTATION.md) includes the fresh-thread prompt
+and a synthetic checkout runner that keeps the actual phone tap live if
+Shopify or Muse loses connectivity. The existing mocked WhatsApp
+rehearsal is the last fallback. Twilio commands remain available when an
+eligible Sandbox account exists.
+
+Verified the seller route stays off the LAN relay and a Cancel request
+over the laptop's private Wi-Fi address changed the synthetic order to
+`HOLD_CANCEL`. A repeat tap was rejected. The seven presentation tests,
+React build, Ruff and dependency check passed. Reviewed the rendered QR
+card and the buyer form at a 390-pixel browser viewport. No handset was
+attached for this run. The full PostgreSQL-backed suite passed 141 tests,
+with one Redis worker test skipped. The merchant test checked that a phone
+reply leaves the Shopify writeback job list unchanged from order intake.
+
+Needed for class is a rehearsal on Arsalan's phone and the intended Wi-Fi
+or hotspot. For the full Shopify arc, connect the demo store and confirm
+that its checkout and callback reach the portal. Record the working home
+run. The local phone fallback can be rehearsed now with the synthetic
+checkout and needs no provider login.

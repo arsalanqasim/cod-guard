@@ -1,5 +1,6 @@
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from scripts import presentation_agent, rehearse_presentation as demo
 import presentation_routes
+import presentation_phone
 
 
 class PresentationTests(unittest.TestCase):
@@ -83,3 +85,45 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual((delivery["status"], delivery["error_code"]), ("failed", 63015))
         self.assertEqual(presentation_routes._provider_state(httpx.Response(400, json={"code": 63015})),
                          (None, "rejected", 63015))
+
+    def test_phone_link_without_twilio_writes_real_decision_once(self):
+        with patch.dict(os.environ, COD_GUARD_PRESENTATION_TWILIO_SID="", COD_GUARD_PRESENTATION_TWILIO_TOKEN=""):
+            issued = presentation_agent.command(self.client, "phone", "1001")
+            with TestClient(demo.api.app) as buyer:
+                url = issued["path"]
+                opened = buyer.get(url)
+                self.assertEqual(opened.status_code, 200)
+                self.assertEqual(opened.headers["cache-control"], "no-store")
+                self.assertIn("Cancel order", opened.text)
+                self.assertNotIn(demo.PHONE, opened.text)
+                self.assertFalse(presentation_agent.command(self.client, "inspect", "1001")["verified"])
+                with ThreadPoolExecutor(max_workers=2) as threads:
+                    attempts = list(threads.map(lambda _: buyer.post(url, data={"choice": "cancel"}), range(2)))
+                self.assertEqual(sorted(reply.status_code for reply in attempts), [200, 409])
+            order, assessment = presentation_routes._order(presentation_routes.presentation_settings(), "1001")
+            self.assertEqual((assessment["intent"], assessment["decision"]), ("DENY", "HOLD_CANCEL"))
+            reply, = demo.api.service.conversation(order["order_id"], demo.TENANT)
+            self.assertEqual(reply["source"], "presentation_phone")
+        self.provider.assert_not_called()
+
+    def test_phone_token_expiry_tampering_and_changed_phone_are_enforced(self):
+        with patch.object(presentation_phone, "time", return_value=1_900_000_000):
+            issued = presentation_agent.command(self.client, "phone", "1001")
+            url = issued["path"]
+            self.assertEqual(self.client.get(url.replace("1001.", "1002.")).status_code, 404)
+            with patch.dict(os.environ, COD_GUARD_PRESENTATION_PHONE="+923000000001"):
+                self.assertEqual(self.client.post(url, data={"choice": "confirm"}).status_code, 404)
+            self.assertEqual(self.client.post(url, data={"choice": "ship"}).status_code, 422)
+        with patch.object(presentation_phone, "time", return_value=1_900_000_300):
+            self.assertEqual(self.client.get(url).status_code, 410)
+            self.assertEqual(self.client.post(url, data={"choice": "confirm"}).status_code, 410)
+        self.assertFalse(presentation_agent.command(self.client, "inspect", "1001")["verified"])
+
+    def test_existing_decision_cannot_be_overwritten_by_open_link(self):
+        issued = presentation_agent.command(self.client, "phone", "1001")
+        config = presentation_routes.presentation_settings()
+        order, _ = presentation_routes._order(config, "1001")
+        demo.api.service.verify_reply(order, "Yes", tenant_id=demo.TENANT)
+        response = self.client.post(issued["path"], data={"choice": "cancel"})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(presentation_agent.command(self.client, "inspect", "1001")["decision"], "SHIP")
