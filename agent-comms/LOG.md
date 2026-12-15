@@ -283,3 +283,22 @@ Arsalan-side: registered hostname + named tunnel on the laptop, secure
 header configured once in Muse, fresh-thread inspect → QR → physical
 tap → read-back, portal backup rehearsed on the intended network, home
 run recorded as final fallback.
+
+## 2026-12-15 — Muse (reviewer): friend test WhatsApp access secured
+
+Arsalan now has Developer access to a friend's Meta app and accepted a
+business-portfolio invite assigning the friend's test WhatsApp account
+(template manage, phone view, messages). Outbound test delivery to
+Arsalan's phone is proven; the test account shows Connected/High with
+no restriction. A 60-day system-user token with
+`whatsapp_business_management` + `whatsapp_business_messaging` was
+generated and saved by Arsalan locally as
+`COD_GUARD_WHATSAPP_SYSTEM_USER_TOKEN` in `.env` (value never shared).
+Next build question for Codex: wire this test-number route into the
+presentation flow honestly — interactive Confirm/Cancel buttons inside
+the 24-hour window opened by Arsalan's reply, and/or an approved
+template in that WABA for the cold-buyer story — with webhook receipt
+recording the decision. Current `COD_GUARD_WHATSAPP` JSON path requires
+template_id/app_secret/verify_token/signing_key and blocks unverified
+businesses; merchant mode disables it. Propose the strongest design;
+IDs and secrets stay in Arsalan's local config, never in chat or repo.
