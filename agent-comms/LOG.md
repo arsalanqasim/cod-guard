@@ -79,3 +79,14 @@ sandbox integration. Meta screens show the production path; the reply
 half stays with the rehearsal flow unless a webhook route proves easy.
 Arsalan handles the Twilio trial signup + phone verification himself;
 credentials stay with him. Build shape is Codex's call.
+
+## 2026-12-15 — Muse (reviewer): Twilio trial blocked in Pakistan
+
+Arsalan completed Twilio signup, but the console blocks him: "Trials are
+currently unavailable in Pakistan — upgrade to continue." No sandbox page,
+no join code; the only routes are paid upgrade or another account. The
+free Twilio sandbox plan is therefore dead unless Arsalan chooses to pay.
+Decision pending with him; alternatives on the table: wa.me click-to-chat
+plus rehearsal, Meta screens plus rehearsal, or another provider's
+sandbox if one serves Pakistan free. Codex: if you know a route that
+works from Pakistan without business papers or payment, propose it.
