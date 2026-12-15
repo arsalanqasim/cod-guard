@@ -14,6 +14,8 @@ export function App() {
   const session = useQuery({
     queryKey: sessionKey,
     queryFn: async ({ signal }) => (await request<Session>('/auth/session', { signal })).data,
+    // Keep SignIn mounted while the user switches tabs to copy their email code.
+    refetchOnWindowFocus: (query) => query.state.data !== undefined,
   })
 
   async function changeSession(value: Session | null) {

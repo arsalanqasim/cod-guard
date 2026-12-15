@@ -87,7 +87,7 @@ support means tested sample phrases in English, Roman Urdu and Urdu
 script; coverage is unmeasured and known scope failures are handled by
 routing to a human, not by guessing.
 
-## Quick start (local demo)
+## Quick start (baseline & checks)
 
 Windows PowerShell, Python 3.13:
 
@@ -96,15 +96,12 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:PYTHONUTF8 = '1'
 .\.venv\Scripts\python.exe scripts/build_demo.py
-.\.venv\Scripts\python.exe scripts/run_demo.py
 ```
 
 On Linux, use `.venv/bin/python`. `build_demo.py` regenerates the
 synthetic benchmark, trains the baseline model, seeds 80 demo orders
 (reserved outside training/validation/test at baseline), and runs the
-full check suite. The demo launcher starts a disposable offline session
-with simulated WhatsApp. Close it and rerun the same command to clear
-demo decisions, outcomes and learned model state.
+full check suite.
 
 Voice (once, while online): `scripts/prepare_voice.py` caches Whisper
 `small` weights under `data/whisper/`; inference then runs **offline**.
@@ -121,7 +118,7 @@ PostgreSQL migrations, browser sessions, merchant roles, and Redis-backed
 voice workers. The single-host pilot setup is below.
 
 Run `python scripts/run_host.py --bootstrap` from a clean checkout to
-start the loopback API and an isolated exhibition dashboard. Copy
+start the loopback API. Copy
 [`.env.example`](.env.example) to configure tenant keys and connectors,
 or build the API container from [`Dockerfile`](Dockerfile).
 [Host setup, privacy and tenant configuration](docs/HOSTING.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)

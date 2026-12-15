@@ -80,10 +80,7 @@ validation are pending.
    window leaves the cursor unchanged. Busy stores can exceed the 1,000-row cap;
    review the error before using the connector for production dispatch.
 4. Operators can call `GET /integrations/woocommerce/connections` for their
-   tenant, or trigger `POST /integrations/woocommerce/<alias>/poll`. On a private
-   deployment-admin-only Streamlit instance, `COD_GUARD_WOO_HEALTH_LOCAL=1`
-   shows last poll, webhook, and poll error for configured stores. Do not enable
-   that setting on the public demo or a shared dashboard.
+   tenant, or trigger `POST /integrations/woocommerce/<alias>/poll`.
 5. After recording an outcome, explicitly call
    `POST /integrations/woocommerce/<alias>/orders/<order_id>/write-outcome`.
    It reconciles the private note by outcome revision before writing, or uses

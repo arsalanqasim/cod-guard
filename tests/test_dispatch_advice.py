@@ -31,7 +31,7 @@ class DispatchAdviceTests(unittest.TestCase):
                                      "courier_choice": True, "address_quality": True}}
         self.enterContext(patch.dict(os.environ, {"COD_GUARD_OPERATORS": json.dumps(operators_config),
                                                  "COD_GUARD_DISPATCH_EXPERIMENTS": json.dumps(dispatch_config),
-                                                 "COD_GUARD_WHATSAPP": "{}", "COD_GUARD_EXHIBITION": "0"}))
+                                                 "COD_GUARD_WHATSAPP": "{}"}))
         self.clients = {tenant: self.enterContext(TestClient(main.app, headers={
             "Authorization": f"Bearer {operator['key']}"})) for tenant, operator in operators_config.items()}
         self.alpha, self.beta = self.clients["alpha"], self.clients["beta"]
@@ -76,9 +76,6 @@ class DispatchAdviceTests(unittest.TestCase):
         self.assertEqual(self.alpha.get(path).json()["decision"], "VERIFY_FIRST")
         self.assertEqual(self.beta.post(endpoint, json={"stage": "sent"}).status_code, 409)
         self.assertNotIn("prepaid_outcome", self.beta.get(path).json())
-        with patch.dict(os.environ, COD_GUARD_EXHIBITION="1"):
-            self.assertNotIn("prepaid_offer", self.alpha.get("/orders").json()[0])
-            self.assertEqual(self.alpha.post(path + "/verification/preview").status_code, 409)
 
     def test_courier_uses_tenant_city_history_and_excludes_tiny_cohorts(self):
         history = (("leopards", "Lahore", 8, 1), ("tcs", "لاہور", 8, 4), ("postex", "Lahore", 1, 0))

@@ -1,6 +1,6 @@
 # Seller-reviewed social intake (WS-F)
 
-Start the existing shadow API and run `streamlit run frontend/social_intake.py --server.address 127.0.0.1`. The screen connects to `http://127.0.0.1:8000` by default; set `COD_GUARD_INTAKE_API` for a deployment-controlled HTTPS origin. Use a non-demo operator key. Keep the UI restricted to authorized sellers; the public exhibition dashboard stays synthetic.
+Use the `/integrations/social/*` endpoints on the shadow API with a non-demo operator key.
 
 ## Paste a DM
 

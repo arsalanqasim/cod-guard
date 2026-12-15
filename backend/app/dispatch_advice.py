@@ -47,8 +47,6 @@ def _configured(raw, tenant):
 
 
 def settings(tenant_id):
-    if os.environ.get("COD_GUARD_EXHIBITION") == "1":
-        return Settings()
     return _configured(os.environ.get("COD_GUARD_DISPATCH_EXPERIMENTS", "{}"), tenant_id)
 
 

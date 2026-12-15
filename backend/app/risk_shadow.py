@@ -40,7 +40,7 @@ def _load(path, version, size):
 
 
 def configuration(tenant):
-    if tenant == DEMO_TENANT or os.environ.get("COD_GUARD_EXHIBITION") == "1":
+    if tenant == DEMO_TENANT:
         return None
     config = _config(os.environ.get("COD_GUARD_RISK_SHADOW", "{}")).get(tenant)
     if not isinstance(config, dict):

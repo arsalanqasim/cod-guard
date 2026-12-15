@@ -1,4 +1,4 @@
-name: Verify exhibition demo
+name: Verify COD-Guard
 
 on:
   push:

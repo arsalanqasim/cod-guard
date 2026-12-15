@@ -78,7 +78,7 @@ class Round9RiskTests(unittest.TestCase):
         self.enterContext(patch.object(service, "STATE_PATH", state))
         self.enterContext(patch.object(operators, "_write_windows", {}))
         self.enterContext(patch.dict(os.environ, COD_GUARD_OPERATORS=json.dumps(operators_config),
-                                     COD_GUARD_RISK_SHADOW=json.dumps(config), COD_GUARD_EXHIBITION="0"))
+                                     COD_GUARD_RISK_SHADOW=json.dumps(config)))
         client = self.enterContext(TestClient(main.app))
         headers = {name: {"Authorization": f"Bearer {data['key']}"} for name, data in operators_config.items()}
         order = {"order_id": "alpha-order", "city": "Lahore", "customer_name": "Example",
@@ -107,9 +107,6 @@ class Round9RiskTests(unittest.TestCase):
         self.assertIn("Buyer denial always holds the order", revisions[-1]["policy_rules"])
         self.assertEqual(client.get(path + "/risk-shadow?after=1", headers=headers["alpha"]).json()["revisions"],
                          revisions[1:])
-        with patch.dict(os.environ, COD_GUARD_EXHIBITION="1"):
-            self.assertEqual(client.get(path + "/risk-shadow", headers=headers["alpha"]).json(),
-                             {"current": None, "revisions": []})
         research = folder / "research.pkl"
         research.write_bytes(pickle.dumps({**model, "source": "[PK-REAL]"}))
         with patch.dict(os.environ, COD_GUARD_RISK_SHADOW=json.dumps({"alpha": {"artifact": str(research)}})):

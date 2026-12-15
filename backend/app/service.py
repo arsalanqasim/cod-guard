@@ -177,8 +177,6 @@ def order_page(tenant_id=DEMO_TENANT, *, limit=50, offset=0, search="", view="al
 
 
 def shadow_decisions(order, tenant_id, after):
-    if os.environ.get("COD_GUARD_EXHIBITION") == "1":
-        return {"current": None, "revisions": []}
     assessment = assess_order(order, tenant_id=tenant_id)
     config = risk_shadow.configuration(tenant_id)
     preview = risk_shadow.predictions(config, [order], [assessment["intent"]])[0] if config else None

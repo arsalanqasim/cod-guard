@@ -1,4 +1,4 @@
-"""Bootstrap the loopback API and isolated dashboard from one checkout."""
+"""Bootstrap the loopback COD-Guard API from one checkout."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -73,54 +73,41 @@ def wait_http(url, processes, status=200):
 
 
 def run(args):
-    if any(not 1 <= port <= 65535 for port in (args.api_port, args.dashboard_port)):
-        raise ValueError("Ports must be between 1 and 65535")
-    if args.api_port == args.dashboard_port:
-        raise ValueError("Choose distinct ports for the API and dashboard")
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from run_demo import demo_session
+    if not 1 <= args.api_port <= 65535:
+        raise ValueError("Port must be between 1 and 65535")
 
     with ExitStack() as stack:
         data = (Path(stack.enter_context(TemporaryDirectory(prefix="cod-guard-host-smoke-")))
                 if args.smoke else args.data_dir.resolve())
         model_path = data / "model.pkl"
-        demo_model_path = data / "exhibition" / "model.pkl"
         ensure_baseline(model_path)
-        ensure_baseline(demo_model_path)
         env = {**os.environ, "COD_GUARD_DATA_DIR": str(data), "COD_GUARD_MODEL_PATH": str(model_path),
                "COD_GUARD_OFFLINE": "1", "HF_HUB_OFFLINE": "1"}
-        dashboard_env = stack.enter_context(demo_session(demo_model_path))
-        definitions = [("uvicorn", ["backend.app.main:app", "--host", "127.0.0.1", "--port",
-                                    str(args.api_port), "--no-access-log"], env),
-                       ("streamlit", ["run", "frontend/dashboard.py", "--server.address", "127.0.0.1",
-                                      "--server.port", str(args.dashboard_port), "--server.headless", "true"],
-                        dashboard_env)]
-        processes = []
-        for module, flags, child_env in definitions:
-            process = subprocess.Popen([PYTHON, "-m", module, *flags], cwd=ROOT, env=child_env)
-            stack.callback(stop, process)
-            processes.append(process)
+        process = subprocess.Popen(
+            [PYTHON, "-m", "uvicorn", "backend.app.main:app", "--host", "127.0.0.1",
+             "--port", str(args.api_port), "--no-access-log"],
+            cwd=ROOT, env=env,
+        )
+        stack.callback(stop, process)
+        processes = [process]
         api = f"http://127.0.0.1:{args.api_port}"
-        dashboard = f"http://127.0.0.1:{args.dashboard_port}"
         wait_http(api + "/ready", processes)
         wait_http(api + "/orders", processes, status=401)
-        wait_http(dashboard + "/_stcore/health", processes)
-        print(f"API ready at {api} and dashboard ready at {dashboard}", flush=True)
+        print(f"API ready at {api}", flush=True)
         if args.smoke:
             return
-        while all(process.poll() is None for process in processes):
+        while process.poll() is None:
             sleep(.5)
-        raise RuntimeError("A hosted process exited")
+        raise RuntimeError("API process exited")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bootstrap", action="store_true")
-    parser.add_argument("--smoke", action="store_true", help="Start, verify and stop both processes on disposable state")
+    parser.add_argument("--smoke", action="store_true", help="Start, verify and stop the API on disposable state")
     parser.add_argument("--data-dir", type=Path,
                         default=Path(os.environ.get("COD_GUARD_DATA_DIR", ROOT / "host-data")))
     parser.add_argument("--api-port", type=int, default=8000, metavar="PORT")
-    parser.add_argument("--dashboard-port", type=int, default=8501, metavar="PORT")
     args = parser.parse_args()
     if args.bootstrap:
         python = bootstrap()

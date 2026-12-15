@@ -8,12 +8,10 @@ python scripts/run_host.py --bootstrap
 
 The launcher installs the pinned dependencies in a project-local virtual
 environment, provisions a baseline if necessary, then starts the API
-and the exhibition dashboard on separate loopback ports. The API binds
-to `127.0.0.1:8000`; the dashboard binds to `127.0.0.1:8501`. Press
-Ctrl+C to stop both. For a host with the pinned packages installed,
+on `127.0.0.1:8000`. Press Ctrl+C to stop it. For a host with the pinned packages installed,
 `python scripts/run_host.py` uses that environment. The
 `--smoke` option uses disposable state, checks API readiness and
-anonymous access rejection, checks dashboard health, then stops both.
+anonymous access rejection, then stops it.
 
 ## Host boundary
 
