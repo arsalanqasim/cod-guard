@@ -1,0 +1,61 @@
+{
+  "summary": {
+    "as_of_utc": "2026-12-16T06:13:10.446930+00:00",
+    "total": 1,
+    "open": 1,
+    "closed": 0,
+    "needs_review": 0,
+    "buyer_cancelled": 1,
+    "awaiting_verification": 0,
+    "shopify_test_orders": 1,
+    "buyer_confirmed": 0,
+    "hold_cancel": 1
+  },
+  "buyer_cancelled_orders": {
+    "view": "buyer_cancelled",
+    "orders": [
+      {
+        "shopify_order_id": "19097295290733",
+        "queue_status": "open",
+        "recorded_decision": "HOLD_CANCEL",
+        "intent": "DENY",
+        "needs_review": false,
+        "shopify_test_order": true,
+        "has_outcome": false
+      }
+    ],
+    "next_before": null
+  },
+  "shopify_intake": {
+    "as_of_utc": "2026-12-16T06:13:18.821040+00:00",
+    "last_poll_utc": null,
+    "last_webhook_utc": "2026-12-15T18:58:53.666006+00:00",
+    "intake_error_recorded": false
+  },
+  "first_buyer_cancellation": {
+    "shopify_order_id": "19097295290733",
+    "decision": "HOLD_CANCEL",
+    "queue_status": "open",
+    "verified": true,
+    "needs_review": false,
+    "intent": "DENY",
+    "verification_source": "presentation_whatsapp",
+    "shopify_test_order": true,
+    "next_action": {
+      "title": "Leave out of dispatch",
+      "reason": "The buyer declined or cancelled this order.",
+      "action": "stop",
+      "next_step": "Check the order history for the final status.",
+      "fallback": "Review any later change in the source order."
+    },
+    "risk": {
+      "score": 0,
+      "zone": "AMBER",
+      "triggered_adverse_groups": 0,
+      "implemented_checks": 18
+    },
+    "implemented_action_count": 26,
+    "whatsapp_status": "accepted",
+    "phone_reply_recorded": true
+  }
+}

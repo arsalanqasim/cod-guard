@@ -210,6 +210,30 @@ class MerchantPlatformTests(unittest.TestCase):
                                         content=body).status_code, 401)
             imported = seller.post(f"/providers/shopify/webhooks/{shop}/{callback}", headers=signed, content=body)
             self.assertEqual(imported.json(), {"imported": 1})
+            sender = {"waba_id": "60", "phone_number_id": "61", "template_id": "62",
+                      "token": "synthetic-token-for-whatsapp", "app_secret": "synthetic-app-secret",
+                      "business_verified": True}
+            self.assertEqual(seller.post("/merchant/channels/whatsapp", json=sender).status_code, 200)
+            existing_order_id = seller.get("/orders?search=4102").json()[0]["order_id"]
+            self.assertEqual(seller.put(f"/merchant/orders/{existing_order_id}/contact-consent/whatsapp", json={
+                "opted_in": True, "evidence_reference": "fixture_opt_in"}).status_code, 200)
+            with patch.dict(os.environ, COD_GUARD_LIVE_BUYER_CONTACT="1"):
+                def submit_checkout(payload, topic="orders/create"):
+                    raw = json.dumps(payload).encode()
+                    signature = base64.b64encode(hmac.digest(app_secret.encode(), raw, "sha256")).decode()
+                    return seller.post(f"/providers/shopify/webhooks/{shop}/{callback}", content=raw, headers=signed | {
+                        "X-Shopify-Topic": topic, "X-Shopify-Hmac-Sha256": signature})
+
+                self.assertEqual(submit_checkout(order | {"id": 4103}).json(), {"imported": 1})
+                self.assertEqual(submit_checkout(order | {"id": 4103}).json(), {"imported": 0})
+                self.assertEqual(submit_checkout(order | {"id": 4104, "shipping_address": {
+                    "name": "Other fixture", "phone": "03001234568"}}).json(), {"imported": 1})
+                self.assertEqual(submit_checkout(order | {"id": 4105}, "orders/updated").json(), {"imported": 1})
+                contact, = self.integration_rows(tenant, "buyer_contact")
+                next_order = seller.get("/orders?search=4103").json()[0]["order_id"]
+                attempts = seller.get(f"/merchant/orders/{next_order}/verification").json()["channels"]
+                self.assertEqual(attempts[0]["attempt"]["status"], "queued")
+                self.assertEqual(contact["status"], "queued")
         key = token_urlsafe(32)
         demo_headers = {"Authorization": f"Bearer {key}"}
         demo_order = "/presentation/orders/4102"

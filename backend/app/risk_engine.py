@@ -11,6 +11,27 @@ DEFAULTS = {"phone_fraud_history": 0, "phone_velocity_24h": 0, "phone_valid": 1,
             "address_has_landmark": 1, "amount_pkr": 0, "order_hour": 12,
             "customer_past_delivered": 0}
 OPTIONAL_MODEL_FEATURES = {"items_count", "is_repeat_customer"}
+ADDRESS_CHECKS = (
+    ({"missing_identifier"}, 10, "Delivery address lacks a house or street identifier"),
+    ({"city_mismatch", "city_misspelling"}, 15, "Delivery city conflicts with or may be misspelled in the address"),
+    ({"missing_address"}, 20, "Street address is blank"),
+    ({"missing_city"}, 10, "Shipping city is blank"),
+    ({"placeholder_address"}, 20, "Street address uses placeholder text"),
+    ({"city_only"}, 15, "Street address only repeats the delivery city"),
+)
+# The three Shopify basket checks cover quantity, average unit exposure and a zero COD total.
+CHECK_COUNT = len(DEFAULTS) + len(ADDRESS_CHECKS) + 3
+HIGH_UNIT_EXPOSURE_PKR = 15000
+
+
+def shopify_basket(order):
+    if order.get("data_source") != "SHOPIFY":
+        return None, None
+    quantity = order.get("items_count")
+    total = order.get("amount_pkr")
+    if total is None or not quantity:
+        return quantity, None
+    return quantity, total / quantity
 
 
 def validate_features(order):
@@ -37,7 +58,8 @@ def validate_features(order):
 
 
 def _signals(order):
-    o = {**DEFAULTS, **validate_features(order)}
+    supplied = validate_features(order)
+    o = {**DEFAULTS, **supplied}
     signals = []
 
     def add(group, points, reason):
@@ -59,6 +81,18 @@ def _signals(order):
         add("address", 15, "Address is very short / incomplete")
     if not o["address_has_landmark"]:
         add("address", 5, "Address has no landmark")
+    issues = set(order.get("address_issues") or ())
+    for codes, points, reason in ADDRESS_CHECKS:
+        if issues & codes:
+            add("address", points, reason)
+    quantity, unit_exposure = shopify_basket(supplied | {"data_source": order.get("data_source")})
+    if quantity and quantity >= 5:
+        add("quantity", 10, "Shopify order contains five or more units")
+    if unit_exposure is not None:
+        if unit_exposure > HIGH_UNIT_EXPOSURE_PKR and o["amount_pkr"] <= 20000:
+            add("amount", 10, "Average Shopify order value per unit exceeds PKR 15,000")
+        elif unit_exposure == 0:
+            add("amount", 15, "Shopify COD order has items and a zero order total")
     if o["amount_pkr"] > 20000:
         add("amount", 10, "COD value exceeds PKR 20,000")
     if o["order_hour"] <= 4:

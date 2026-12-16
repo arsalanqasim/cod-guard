@@ -15,6 +15,9 @@ import main
 import operators
 import service
 import whatsapp_cloud
+from buyer_intent import interpret
+from next_action import Policy, recommend
+from risk_engine import assess
 from address_quality import classify_address
 from records import connect, insert_order, now, write
 
@@ -107,6 +110,38 @@ class DispatchAdviceTests(unittest.TestCase):
         self.assertEqual(classify_address("مکان ۱۲، گلی ۳، گلبرگ، لاہور", "Lahore"), [])
         self.assertEqual(classify_address("Street 22, Model Town, Lahroe", "Lahore"), ["city_misspelling"])
         self.assertEqual(classify_address("House 13, Street 2, Lahore", "Karachi"), ["city_mismatch"])
+
+    def test_shopify_checks_and_actions_use_available_evidence(self):
+        at = datetime.now(timezone.utc)
+        base = {"data_source": "SHOPIFY", "phone": "03000000002", "items_count": 1, "amount_pkr": 999}
+        state = {"queue_status": "open", "decision": "VERIFY_FIRST", "zone": "AMBER"}
+        address_cases = [
+            ("", "Lahore", "collect_street_address", 20),
+            ("House 22, Model Town", "", "resolve_delivery_city", 10),
+            ("test address", "Lahore", "replace_placeholder_address", 20),
+            ("Lahore", "Lahore", "collect_street_address", 15),
+        ]
+        for address, city, expected, points in address_cases:
+            with self.subTest(address=address):
+                issues = classify_address(address, city)
+                risk = assess(base | {"address_issues": issues})
+                self.assertEqual((risk["risk_score"], risk["signal_count"]), (points, 1))
+                self.assertEqual(recommend(base, state, issues, {}, Policy(), at=at)["action"], expected)
+        for total, points in ((0, 15), (16000, 10), (22000, 10)):
+            self.assertEqual(assess(base | {"amount_pkr": total})["risk_score"], points)
+        self.assertEqual(assess({"data_source": "SHOPIFY", "items_count": 1})["risk_score"], 0)
+        self.assertEqual(recommend(base | {"amount_pkr": 0}, state, [], {}, Policy(), at=at)["action"],
+                         "verify_cod_total")
+        confirmed = state | {"decision": "SHIP", "intent": "CONFIRM"}
+        self.assertEqual(recommend(base | {"amount_pkr": 16000}, confirmed, [], {}, Policy(), at=at)["action"],
+                         "check_high_unit_value")
+        for reply, expected in (("When will it arrive tomorrow?", "check_delivery_window"),
+                                ("Can you give me a discount?", "review_commercial_request")):
+            scenario = state | {"buyer_scenario": interpret(reply), "needs_review": True}
+            self.assertEqual(recommend(base, scenario, [], {}, Policy(), at=at)["action"], expected)
+        for contact, expected in (({"opted_in": False}, "respect_whatsapp_opt_out"),
+                                  ({"presentation": True, "status": "rejected"}, "investigate_send_failure")):
+            self.assertEqual(recommend(base, state, [], contact, Policy(), at=at)["action"], expected)
 
     def test_reviewed_address_changes_the_advice_without_rewriting_the_reply(self):
         self.enterContext(patch.dict(os.environ, COD_GUARD_DISPATCH_EXPERIMENTS='{"alpha":{"next_action":{}}}'))

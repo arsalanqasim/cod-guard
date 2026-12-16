@@ -8,6 +8,9 @@ from urllib.parse import urlsplit
 TOKEN_PATTERN = r"^[0-9]{1,20}\.[0-9]{1,12}\.[a-f0-9]{64}$"
 META_WEBHOOK = "/presentation/meta/webhook"
 META_CALLBACK_LIMIT = 256 * 1024
+SHOPIFY_TEST_WEBHOOK = "/presentation/shopify/webhook"
+SHOPIFY_TEST_CALLBACK_LIMIT = 1024 * 1024
+SHOPIFY_TEST_ORDER_LABEL = "[Shopify test order] "
 PAGE_HEADERS = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",

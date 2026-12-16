@@ -131,6 +131,8 @@ def assess_order(order, *, state=None, tenant_id=DEMO_TENANT):
 
 def _assessment(order, state, status, probability):
     order = {key: value for key, value in order.items() if value is not None}
+    if findings := order.get("risk_address_findings"):
+        order["address_issues"] = json.loads(findings)
     risk = rule_assess(order, ml_probability=probability, threshold=status["threshold"])
     missing_model_features = OPTIONAL_MODEL_FEATURES - order.keys()
     if not order.get("city") or missing_model_features:
@@ -140,7 +142,11 @@ def _assessment(order, state, status, probability):
     saved = state["decisions"].get(order["order_id"])
     decision = saved or apply_reply(risk["zone"], "UNCLEAR")
     storefront_conflict = bool(order.get("storefront_conflict"))
-    needs_review = storefront_conflict or bool((saved or {}).get("needs_review"))
+    scenario = None
+    if not saved and order.get("queue_status") == "open" and (issue := order.get("buyer_conversation_issue")):
+        scenario = issue.split(":", 1)[0]
+        decision = {"decision": "VERIFY_FIRST", "why": "The buyer’s request needs clarification or staff review"}
+    needs_review = storefront_conflict or bool((saved or {}).get("needs_review")) or bool(scenario)
     return {"order_id": order["order_id"], "rule_score": risk["risk_score"],
             "ml_probability": round(probability, 3) if probability is not None else None,
             "zone": risk["zone"], "reasons": risk["reasons"],
@@ -150,6 +156,7 @@ def _assessment(order, state, status, probability):
             "verified": bool(saved and saved.get("intent") in ("CONFIRM", "DENY") and not needs_review),
             "intent": (saved or {}).get("intent"),
             "decision_revision": (saved or {}).get("revision"),
+            "buyer_scenario": scenario,
             "needs_review": needs_review,
             "outcome": state["outcomes"].get(order["order_id"]),
             "model_id": status.get("model_id"), "model_error": status["reason"]}

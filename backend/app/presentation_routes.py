@@ -1,6 +1,7 @@
 """Narrow agent controls for a single Shopify demo store and test recipient."""
 
 import hmac
+import json
 import os
 import re
 import sqlite3
@@ -14,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 import service
 from pakistan_phone import normalize_phone
+from presentation_link import SHOPIFY_TEST_ORDER_LABEL
 from records import DEMO_TENANT, StateUnavailable, connect
 
 
@@ -93,10 +95,11 @@ def _order(config, external_id):
     return _order_snapshot(config, external_id)[:2]
 
 
-def _can_send(config, order, assessment):
+def _can_send(config, order, assessment, *, existing_reply=False):
     return (normalize_phone(order["phone"]) == config.phone and assessment["queue_status"] == "open"
             and not assessment["storefront_conflict"] and not assessment["outcome"]
-            and not assessment["needs_review"] and assessment["decision_revision"] is None
+            and (not assessment["needs_review"] or existing_reply and assessment.get("buyer_scenario"))
+            and assessment["decision_revision"] is None
             and assessment["intent"] is None)
 
 
@@ -149,13 +152,33 @@ def _provider_state(response):
 
 @router.get("/orders/{external_id}")
 def inspect(external_id: OrderNumber, config: Presentation = Depends(presentation)):
-    _, assessment, conversation = _order_snapshot(config, external_id)
+    from datetime import datetime, timezone
+
+    from next_action import ACTION_CODES, Policy, recommend
+    from presentation_meta import contact_state
+    from risk_engine import CHECK_COUNT
+
+    order, assessment, conversation = _order_snapshot(config, external_id)
     result = {field: assessment[field] for field in ("decision", "queue_status", "verified", "needs_review", "intent")}
+    result["shopify_test_order"] = order["product"].startswith(SHOPIFY_TEST_ORDER_LABEL)
     revision = assessment["decision_revision"]
     result["verification_source"] = next((reply["source"] for reply in reversed(conversation)
                                           if reply["decision_revision"] == revision), None)
-    if action := assessment.get("next_action"):
-        result["next_action"] = {field: action[field] for field in ("title", "reason")}
+    if result["shopify_test_order"]:
+        contact = contact_state(config, external_id)
+        findings = order.get("risk_address_findings")
+        policy = service.dispatch_advice.settings(config.tenant).next_action or Policy()
+        action = recommend(order, assessment, json.loads(findings) if findings else None,
+                           contact, policy, at=datetime.now(timezone.utc))
+        result["whatsapp_status"] = contact.get("status") or (
+            "not_submitted" if contact.get("window_open") else "window_unavailable")
+    else:
+        action = assessment.get("next_action")
+    result["risk"] = {"score": assessment["rule_score"], "zone": assessment["zone"],
+                      "triggered_adverse_groups": assessment["signal_count"], "implemented_checks": CHECK_COUNT}
+    result["implemented_action_count"] = len(ACTION_CODES)
+    if action:
+        result["next_action"] = {field: action[field] for field in ("action", "title", "reason", "next_step", "fallback")}
     return {"shopify_order_id": external_id, **result}
 
 

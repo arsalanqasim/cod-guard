@@ -305,7 +305,7 @@ async def webhook(shop: str, callback_token: str, request: Request):
         snapshot = parse_order(Shop(shop, tenant, secret, cfg["cod_gateway"], cfg["protected_fields"]),
                                json.loads(raw), topic)
         return ingest(service.STATE_PATH, (tenant, "SHOPIFY", shop), [snapshot] if snapshot else [],
-                      "shopify", webhook=True)
+                      "shopify", webhook=True, auto_confirm=topic == "orders/create")
     try:
         return {"imported": await run_in_threadpool(handle)}
     except (ValueError, TypeError, RecursionError):

@@ -6,10 +6,19 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from address_quality import CLARIFICATION, REASONS, normalized
 from pakistan_phone import normalize_phone
+from risk_engine import HIGH_UNIT_EXPOSURE_PKR, shopify_basket
 
 
 PKT = timezone(timedelta(hours=5))
 PAISA = Decimal("0.01")
+ACTION_CODES = frozenset({
+    "review_order", "stop", "fix_address", "check_address", "dispatch", "fast_dispatch",
+    "offer_advance", "review_contact", "confirm_whatsapp", "next_pickup", "call_buyer", "wait_for_reply",
+    "reschedule_dispatch", "rescore_address", "clarify_reply", "remind_buyer", "hold_for_review",
+    "collect_street_address", "resolve_delivery_city", "replace_placeholder_address", "verify_cod_total",
+    "check_high_unit_value", "review_commercial_request", "check_delivery_window",
+    "respect_whatsapp_opt_out", "investigate_send_failure",
+})
 
 
 @dataclass(frozen=True)
@@ -69,6 +78,7 @@ def policy(raw):
 
 
 def _action(code, title, reason, next_step, fallback, **details):
+    assert code in ACTION_CODES
     return {"action": code, "title": title, "reason": reason, "next_step": next_step,
             "fallback": fallback, **details}
 
@@ -96,15 +106,37 @@ def _advance_action(order, config):
 
 def _contact_action(order, contact, config, at):
     status = contact.get("status")
-    if contact.get("opted_in") is False:
-        return _action("review_contact", "Review contact options", "The buyer opted out of WhatsApp order messages.",
+    if contact.get("opted_in") is False or status == "stopped":
+        return _action("respect_whatsapp_opt_out", "Respect the WhatsApp opt-out",
+                       "The buyer opted out of WhatsApp order messages.",
                        "Check whether an approved callback channel is available.",
                        "Leave the order for staff review if the buyer cannot be reached.")
     if not status:
+        if contact.get("window_open") is False:
+            return _action("confirm_whatsapp", "Open the classroom WhatsApp window",
+                           "The approved test phone has no open WhatsApp window.",
+                           "Send START COD from that phone, then request the test message.",
+                           "Use the classroom QR link if the test number is unavailable.")
         return _action("confirm_whatsapp", "Ask for WhatsApp confirmation", "This order has no recorded buyer confirmation.",
                        "Send the approved confirmation once the buyer’s WhatsApp consent is recorded.",
                        "Review before pickup if the buyer has not replied.")
     expired = "expires" in contact and at.timestamp() >= contact["expires"]
+    if contact.get("presentation"):
+        if status in ("rejected", "failed", "unconfirmed"):
+            return _action("investigate_send_failure", "Investigate the WhatsApp submission",
+                           "WhatsApp rejected the submission, reported failure, or has no confirmed receipt.",
+                           "Check the provider receipt and contact permission before trying another channel.",
+                           "Use an approved alternative channel if appropriate.")
+        if expired:
+            return _action("hold_for_review", "Hold for staff review", "The reply window expired without a decision.",
+                           "Keep the order out of packing until staff verify it.",
+                           "Use an approved callback if the buyer is reachable.")
+        if status == "accepted" and at.timestamp() - contact["sent_at"] >= 300:
+            return _action("remind_buyer", "Suggest one reminder", "There is no buyer decision five minutes after submission.",
+                           "Check delivery before sending one approved reminder.",
+                           "Hold for review when the reply window expires.")
+        return _action("wait_for_reply", "Wait for a reply", "The classroom WhatsApp attempt is still open.",
+                       "Wait for the buyer’s response.", "Review the order when the reply window expires.")
     if status == "failed" or expired:
         reason = ("The WhatsApp confirmation failed to deliver." if status == "failed"
                   else "The WhatsApp reply window ended without a confirmation.")
@@ -145,31 +177,87 @@ def recommend(order, assessment, address_issues, contact, config, *, at):
                   "The buyer declined or cancelled this order.")
         return _action("stop", "Leave out of dispatch", reason,
                        "Check the order history for the final status.", "Review any later change in the source order.")
+    scenario = assessment.get("buyer_scenario")
+    if scenario == "delay":
+        return _action("reschedule_dispatch", "Review a later dispatch", "The buyer asked for a delay.",
+                       "Pause dispatch and agree on an available dispatch window.",
+                       "Keep it in review until the seller and buyer agree.")
+    if scenario == "address_change":
+        return _action("rescore_address", "Verify and re-score the changed address", "The buyer asked to change the address.",
+                       "Verify the address with the buyer and update it in Shopify. Recheck the updated risk assessment.",
+                       "Keep the order in review until the updated address is verified.")
+    if scenario == "UNCLEAR":
+        return _action("clarify_reply", "Clarify the buyer’s reply", "The message did not clearly confirm or cancel the order.",
+                       "Ask the buyer to confirm or cancel the specific order.",
+                       "Leave it for staff review if the reply is still unclear.")
+    if scenario == "delivery_inquiry":
+        return _action("check_delivery_window", "Check the carrier’s delivery window", "The buyer asked about delivery timing.",
+                       "Ask staff to check the carrier’s estimate and share the available window.",
+                       "Keep the buyer’s confirmation pending if timing affects the order.")
+    if scenario == "staff_request":
+        return _action("review_commercial_request", "Review the buyer’s payment or pricing request",
+                       "The buyer asked about payment, price, a discount or a return.",
+                       "Have staff check the store policy and respond using an approved offer or terms.",
+                       "Keep the request in review until the buyer gives an unconditional decision.")
     if assessment.get("needs_review") or order.get("data_source", "").casefold() == "daraz":
         return _action("review_order", "Review the order", "A staff member needs to resolve the reply or check the source order.",
                        "Confirm the current order details through the seller’s approved workflow.",
                        "Keep it in review while details remain unclear.")
+    issues = set(address_issues or ())
+    if issues & {"missing_city", "city_mismatch", "city_misspelling"}:
+        return _action("resolve_delivery_city", "Verify the destination city",
+                       "The shipping city is missing or conflicts with the street details.",
+                       "Ask the buyer for the destination city and verify it against courier coverage.",
+                       "Hold packing until the source order has a verified city.")
+    if "placeholder_address" in issues:
+        return _action("replace_placeholder_address", "Replace the placeholder address",
+                       "The street field contains placeholder text.",
+                       "Request a real house, street and area before dispatch.",
+                       "Leave it in review if the buyer cannot supply details.")
+    if issues & {"missing_address", "city_only"}:
+        return _action("collect_street_address", "Collect the street address",
+                       "The checkout lacks a usable street address.",
+                       "Request the house or flat number, street and a location pin.",
+                       "Hold packing until staff verify the full address.")
     if address_issues:
         return _action("fix_address", "Ask for the missing address details", " ".join(
             REASONS[issue] + "." for issue in address_issues),
-            "Record the corrected address in the source order and have staff check it.",
+            "Ask for a location pin or a nearby landmark plus the house and street details.",
             "Arrange an approved callback if the buyer cannot clarify by message.", draft=CLARIFICATION)
+    _, unit_exposure = shopify_basket(order)
+    if unit_exposure == 0:
+        return _action("verify_cod_total", "Verify the amount to collect", "Shopify shows items with a zero COD total.",
+                       "Compare the checkout total, discounts and expected courier collection amount.",
+                       "Hold packing until staff verify the order total.")
+    trusted_buyer = (assessment["decision"] == "SHIP" and address_issues == [] and normalize_phone(order.get("phone"))
+                     and order.get("phone_valid") != 0 and (order.get("customer_past_delivered") or 0) >= 3
+                     and order.get("customer_past_refusals") == 0)
     if assessment.get("intent") == "CONFIRM" and assessment["decision"] == "SHIP":
         if address_issues is None:
             return _action("check_address", "Check the delivery address", "The buyer confirmed, and the address check is still unavailable.",
                            "Verify the delivery address in the source order.", "Ask the buyer for any missing details.")
         if offer := _advance_action(order, config.advance):
             return offer
-        return _action("dispatch", "Ready to dispatch", "The buyer confirmed and the address check is clear.",
-                       "Proceed with the seller’s usual dispatch checks.", "Recheck if the buyer or storefront changes the order.")
-    if (assessment["decision"] == "SHIP" and address_issues == [] and normalize_phone(order.get("phone"))
-            and order.get("phone_valid") != 0
-            and (order.get("customer_past_delivered") or 0) >= 3 and order.get("customer_past_refusals") == 0
-            and not contact.get("status") and not _advance_action(order, config.advance)):
-        return _action("dispatch", "Dispatch as usual", "This buyer has successful deliveries and the address check is clear.",
+        if unit_exposure is not None and unit_exposure > HIGH_UNIT_EXPOSURE_PKR:
+            return _action("check_high_unit_value", "Double-check the high-value parcel",
+                           "The buyer confirmed a basket averaging over PKR 15,000 per unit.",
+                           "Check the item and quantity, collection amount and courier coverage before packing.",
+                           "Escalate to staff if any of those details disagree.")
+        if not trusted_buyer:
+            return _action("dispatch", "Ready to dispatch", "The buyer confirmed and the address check is clear.",
+                           "Proceed with the seller’s usual dispatch checks.",
+                           "Recheck if the buyer or storefront changes the order.")
+    if trusted_buyer and (assessment.get("intent") == "CONFIRM" or not contact.get("status")) and not _advance_action(
+        order, config.advance
+    ):
+        return _action("fast_dispatch", "Prioritize dispatch", "This buyer has successful deliveries and the address check is clear.",
                        "Use your usual dispatch workflow, including any store-required confirmation.",
                        "Recheck if the buyer or storefront changes the order.")
     if order.get("phone_valid") == 0 or not normalize_phone(order.get("phone")):
         return _action("review_contact", "Check the buyer’s contact details", "A usable mobile number has not been established.",
                        "Verify contact details in the source order.", "Review the order before making a dispatch decision.")
+    if not contact.get("status") and assessment.get("zone") == "AMBER" and (order.get("amount_pkr") or 0) > 20000:
+        return _action("call_buyer", "Suggest voice confirmation", "The order is high-value and medium-risk.",
+                       "Use an approved callback to confirm the order and address.",
+                       "Hold for review if the buyer cannot be reached.")
     return _contact_action(order, contact, config, at)

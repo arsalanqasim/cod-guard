@@ -410,7 +410,13 @@ def ensure_seeded(path, seed_path):
 
 
 _QUEUE_ORDERS = """SELECT orders.*, external_orders.external_id AS source_order_id, COALESCE(source.status, 'open') AS queue_status,
-    COALESCE(source.conflict, 0) AS storefront_conflict
+    COALESCE(source.conflict, 0) AS storefront_conflict,
+    (SELECT f.issues FROM address_findings AS f WHERE f.tenant_id=orders.tenant_id
+      AND f.order_id=orders.order_id) AS risk_address_findings,
+    (SELECT a.reference FROM audit_events AS a WHERE a.tenant_id=orders.tenant_id
+      AND a.order_id=orders.order_id AND a.action='buyer_conversation_issue'
+      ORDER BY CASE WHEN a.reference LIKE 'address_change:%' OR a.reference LIKE 'delay:%'
+        THEN 0 ELSE 1 END, a.id DESC LIMIT 1) AS buyer_conversation_issue
     FROM orders LEFT JOIN external_orders USING (tenant_id, order_id)
     LEFT JOIN storefront_order_status AS source USING (tenant_id, channel, account, external_id)"""
 

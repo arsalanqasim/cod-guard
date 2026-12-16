@@ -1,0 +1,40 @@
+{
+  "order": {
+    "shopify_order_id": "19098716242285",
+    "decision": "SHIP",
+    "queue_status": "open",
+    "verified": true,
+    "needs_review": false,
+    "intent": "CONFIRM",
+    "verification_source": "presentation_whatsapp",
+    "shopify_test_order": true,
+    "next_action": {
+      "title": "Verify the destination city",
+      "reason": "The shipping city is missing or conflicts with the street details.",
+      "action": "resolve_delivery_city",
+      "next_step": "Ask the buyer for the destination city and verify it against courier coverage.",
+      "fallback": "Hold packing until the source order has a verified city."
+    },
+    "risk": {
+      "score": 30,
+      "zone": "AMBER",
+      "triggered_adverse_groups": 1,
+      "implemented_checks": 18
+    },
+    "implemented_action_count": 26,
+    "whatsapp_status": "accepted",
+    "phone_reply_recorded": true
+  },
+  "summary": {
+    "as_of_utc": "2026-12-16T06:20:27.248777+00:00",
+    "total": 2,
+    "open": 2,
+    "closed": 0,
+    "needs_review": 0,
+    "buyer_cancelled": 1,
+    "awaiting_verification": 0,
+    "shopify_test_orders": 2,
+    "buyer_confirmed": 1,
+    "hold_cancel": 1
+  }
+}

@@ -25,6 +25,7 @@ import merchant_woo
 import platform_jobs
 import presentation_phone
 import presentation_routes
+import presentation_admin
 import presentation_meta
 from platform_data import database_url
 from order_intake import MAX_CSV_BYTES, IdempotencyConflict, import_orders
@@ -37,6 +38,7 @@ from whatsapp_routes import router as whatsapp_router
 from courier_routes import router as courier_router
 from savings_report import seller_report
 from shopify_routes import router as shopify_router
+from shopify_routes import test_router as shopify_test_router
 from social_routes import router as social_router
 from network_routes import router as network_router
 from reply_corrections import CorrectionConflict, export_page, shadow_agreement
@@ -60,9 +62,11 @@ app.include_router(woo_router)
 app.include_router(whatsapp_router)
 app.include_router(courier_router)
 app.include_router(shopify_router)
+app.include_router(shopify_test_router)
 app.include_router(social_router)
 app.include_router(network_router)
 app.include_router(presentation_routes.router)
+app.include_router(presentation_admin.router)
 app.include_router(presentation_phone.router)
 app.include_router(presentation_meta.router)
 voice_jobs = JobQueue(workers=VOICE_WORKERS, capacity=4, ttl_seconds=600)
@@ -164,7 +168,8 @@ def order_detail(order_id: str, response: Response, reveal_phone: bool = False,
             if message["text"]:
                 message["text"] = REPLY_PHONE.sub(lambda match: _mask_phone(match[0]), message["text"])
     # Evaluation ground-truth labels are deliberately not returned to the seller.
-    return {**{key: value for key, value in order.items() if key != "label_failed"},
+    private_fields = {"label_failed", "buyer_conversation_issue", "risk_address_findings"}
+    return {**{key: value for key, value in order.items() if key not in private_fields},
             **assessment, "messages": conversation}
 
 

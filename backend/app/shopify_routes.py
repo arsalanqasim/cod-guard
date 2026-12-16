@@ -6,22 +6,28 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from urllib.parse import parse_qs, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 import service
-from address_quality import classify_address
+from address_quality import LANDMARK, classify_address, normalized
 from connector_orders import CANCELLED, CLOSED, NON_COD, OPEN, StorefrontSnapshot, connection_state, ingest, source_timestamp
 from operators import Operator, require_operator
+from pakistan_phone import normalize_phone
 from platform_data import database_url
+from presentation_link import SHOPIFY_TEST_CALLBACK_LIMIT, SHOPIFY_TEST_ORDER_LABEL, SHOPIFY_TEST_WEBHOOK
+from presentation_routes import presentation_settings
+from presentation_meta import auto_send
 from records import DEMO_TENANT
 from risk_engine import validate_features
 
 
 router = APIRouter(prefix="/integrations/shopify")
+test_router = APIRouter(include_in_schema=False)
 ORDER_TOPICS = {"orders/create", "orders/updated", "orders/cancelled", "orders/paid"}
 
 
@@ -84,10 +90,12 @@ def _traffic(payload):
     return result
 
 
-def parse_order(shop, payload, topic):
+def parse_order(shop, payload, topic, *, test_phone=None):
     if not isinstance(payload, dict):
         raise ValueError("Expected Shopify order payload")
-    if payload.get("test") is True:
+    if test_phone and payload.get("test") is not True:
+        return None
+    if not test_phone and payload.get("test") is True:
         return None
     external_id = payload.get("id")
     if type(external_id) is not int or not 0 < external_id < 2**64:
@@ -103,10 +111,11 @@ def parse_order(shop, payload, topic):
         return StorefrontSnapshot(str(external_id), NON_COD, updated_at)
     gateways = payload.get("payment_gateway_names")
     if (not isinstance(gateways, list) or not isinstance(payload.get("currency"), str)
-            or not isinstance(payload.get("financial_status"), str) or payload.get("test") is not False):
+            or not isinstance(payload.get("financial_status"), str) or type(payload.get("test")) is not bool):
         raise ValueError("Missing Shopify lifecycle fields")
+    financial_statuses = {"authorized", "paid", "pending"} if test_phone else {"pending"}
     if (len(gateways) != 1 or _text(gateways[0]).casefold() != shop.cod_gateway.strip().casefold()
-            or payload["currency"] != "PKR" or payload["financial_status"] != "pending"):
+            or payload["currency"] != "PKR" or payload["financial_status"] not in financial_statuses):
         return StorefrontSnapshot(str(external_id), NON_COD, updated_at)
     if payload.get("fulfillment_status") is not None or payload.get("closed_at") is not None:
         return StorefrontSnapshot(str(external_id), CLOSED, updated_at)
@@ -115,25 +124,71 @@ def parse_order(shop, payload, topic):
     if not isinstance(shipping, dict) or not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
         raise ValueError("Invalid Shopify order fields")
     phone = _text(shipping.get("phone") or (payload.get("phone") if shop.allow_protected_fields else None))
+    phone_supplied = bool(phone)
     if not re.fullmatch(r"\+?[0-9][0-9 ()-]{2,39}", phone):
         phone = ""
+    if test_phone and normalize_phone(phone) != test_phone:
+        if topic == "orders/updated":
+            return StorefrontSnapshot(str(external_id), CLOSED, updated_at)
+        return None
     address = " ".join(_text(shipping.get(key)) for key in ("address1", "address2"))
     flags = {}
     if payload.get("total_price") not in (None, ""):
         flags["amount_pkr"] = payload["total_price"]
     if address.strip():
         flags["address_words"] = len(address.split())
+        flags["address_has_landmark"] = int(bool(LANDMARK.search(normalized(address))))
+    if phone_supplied:
+        flags["phone_valid"] = int(bool(normalize_phone(phone)))
+    if created_at := source_timestamp(payload.get("created_at")):
+        flags["order_hour"] = datetime.fromisoformat(created_at).astimezone(
+            timezone(timedelta(hours=5))).hour
     amounts = [item.get("quantity") for item in items]
     if amounts and all(type(amount) is int and 0 < amount <= 100_000 for amount in amounts):
         flags["items_count"] = sum(amounts)
     city = _text(shipping.get("city"))[:100]
+    product = ", ".join(filter(None, (_text(item.get("title")) for item in items))) or "Items unavailable"
+    if test_phone:
+        product = SHOPIFY_TEST_ORDER_LABEL + product
     return StorefrontSnapshot(str(external_id), OPEN, updated_at, {
         "customer_name": _text(shipping.get("name")) or "Name unavailable",
-        "product": ", ".join(filter(None, (_text(item.get("title")) for item in items)))[:200] or "Items unavailable",
+        "product": product[:200],
         "city": city, "phone": phone, **validate_features(flags),
-        "address_issues": classify_address(address, city) if address.strip() else None,
+        "address_issues": classify_address(address, city) if shipping else None,
         **_traffic(payload),
-    })
+    }, presentation_test=bool(test_phone))
+
+
+@test_router.post(SHOPIFY_TEST_WEBHOOK)
+async def presentation_webhook(request: Request, background: BackgroundTasks):
+    secret = os.environ.get("COD_GUARD_PRESENTATION_SHOPIFY_SECRET", "")
+    if len(secret) < 24:
+        raise HTTPException(404, "Shopify test intake is disabled")
+    config = presentation_settings()
+    signature = request.headers.get("X-Shopify-Hmac-Sha256", "")
+    if request.headers.get("X-Shopify-Shop-Domain") != config.shop or not signature.isascii():
+        raise HTTPException(401, "Invalid Shopify webhook authentication")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > SHOPIFY_TEST_CALLBACK_LIMIT:
+            raise HTTPException(413, "Shopify test order payload too large")
+        body.extend(chunk)
+    expected = base64.b64encode(hmac.digest(secret.encode(), body, "sha256")).decode()
+    if not hmac.compare_digest(expected, signature):
+        raise HTTPException(401, "Invalid Shopify webhook authentication")
+    topic = request.headers.get("X-Shopify-Topic")
+    if topic not in {"orders/create", "orders/updated", "orders/cancelled"}:
+        raise HTTPException(422, "Unsupported Shopify test webhook topic")
+    shop = Shop(config.shop, config.tenant, secret, "bogus", allow_protected_fields=True)
+    try:
+        order = parse_order(shop, json.loads(body), topic, test_phone=config.phone)
+        inserted = await run_in_threadpool(ingest, service.STATE_PATH, shop.identity,
+                                           [order] if order else [], "shopify-test-webhook", webhook=True)
+    except (ValueError, TypeError, RecursionError):
+        raise HTTPException(422, "Invalid Shopify test order payload") from None
+    if inserted and topic == "orders/create":
+        background.add_task(auto_send, order.external_id, config)
+    return {"queued": inserted}
 
 
 @router.get("/status")

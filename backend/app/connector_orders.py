@@ -1,6 +1,7 @@
 """Shared tenant-scoped external-order identity and connector health."""
 
 import hashlib
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -13,7 +14,9 @@ CANCELLED = "closed_cancelled"
 NON_COD = "out_of_cod_scope"
 CLOSED = "closed_at_source"
 STATUS_RANK = {OPEN: 0, CLOSED: 1, NON_COD: 2, CANCELLED: 3}
-SOURCE_FIELDS = ("customer_name", "product", "city", "phone", "amount_pkr", "address_words", "items_count", "utm_source", "utm_medium", "utm_campaign", "referring_site")
+SOURCE_FIELDS = ("customer_name", "product", "city", "phone", "amount_pkr", "address_words",
+                 "address_has_landmark", "phone_valid", "order_hour", "items_count", "utm_source",
+                 "utm_medium", "utm_campaign", "referring_site")
 
 
 @dataclass(frozen=True)
@@ -22,6 +25,7 @@ class StorefrontSnapshot:
     status: str
     updated_at: str | None
     details: dict | None = None
+    presentation_test: bool = False
 
 
 def source_timestamp(value):
@@ -83,8 +87,14 @@ def _reconcile(db, identity, order_id, previous, snapshot, actor):
         current = open_order(db, current)
         changes = {key: snapshot.details.get(key) for key in SOURCE_FIELDS
                    if current[key] != snapshot.details.get(key)}
+        finding = db.execute("SELECT issues FROM address_findings WHERE tenant_id=? AND order_id=?",
+                             (tenant_id, order_id)).fetchone()
+        prior_issues = json.loads(finding["issues"]) if finding else None
+        address_changed = "address_issues" in snapshot.details and snapshot.details["address_issues"] != prior_issues
+    else:
+        address_changed = False
     conflict = bool(previous and previous["conflict"])
-    if status_changed or changes:
+    if status_changed or changes or address_changed:
         committed = db.execute("""SELECT EXISTS(SELECT 1 FROM decisions
             WHERE tenant_id=? AND order_id=? AND default_snapshot=0 AND intent IN ('CONFIRM', 'DENY'))
             OR EXISTS(SELECT 1 FROM outcomes WHERE tenant_id=? AND order_id=?)""",
@@ -106,7 +116,7 @@ def _reconcile(db, identity, order_id, previous, snapshot, actor):
                    conflict=conflict)
 
 
-def _store_orders(connection, identity, orders, actor):
+def _store_orders(connection, identity, orders, actor, *, auto_confirm=False):
     tenant_id, channel, account = identity
     inserted = 0
     for entry in orders:
@@ -152,15 +162,20 @@ def _store_orders(connection, identity, orders, actor):
         if reconcile:
             _record_status(connection, identity, snapshot)
         audit(connection, tenant_id, actor, "connector_order_intake", order_id=order_id, reference=channel)
-        if getattr(connection, "encrypted", False) and channel in ("SHOPIFY", "WOOCOMMERCE"):
+        if (not snapshot.presentation_test and getattr(connection, "encrypted", False)
+                and channel in ("SHOPIFY", "WOOCOMMERCE")):
             queue_order_event(connection, tenant_id, order_id, "order.accepted", {"revision": 0})
+            if channel == "SHOPIFY" and auto_confirm:
+                from merchant_verification import queue_shopify_confirmation
+
+                queue_shopify_confirmation(connection, tenant_id, order_id, snapshot.details.get("phone"))
         inserted += 1
     return inserted
 
 
-def ingest(path, identity, orders, actor, *, cursor=None, webhook=False):
+def ingest(path, identity, orders, actor, *, cursor=None, webhook=False, auto_confirm=False):
     with write(path, tenant_id=identity[0]) as connection:
-        inserted = _store_orders(connection, identity, orders, actor)
+        inserted = _store_orders(connection, identity, orders, actor, auto_confirm=auto_confirm)
         if webhook:
             connection.execute("""INSERT INTO connector_state (tenant_id, channel, account, last_webhook)
                 VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, channel, account)

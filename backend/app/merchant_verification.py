@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, SecretStr, StrictBool
 from starlette.concurrency import run_in_threadpool
 
 import merchant_connectors as settings
+from buyer_intent import interpret
 import public_https
 import service
 import whatsapp_cloud as cloud
@@ -25,7 +26,7 @@ from operators import Operator, require_operator, write_operator
 from pakistan_phone import normalize_phone
 from records import audit, connect, write
 from storage import update_state
-from verification import VOICE_LIMIT_BYTES, parse_reply, transcribe_voice_note
+from verification import VOICE_LIMIT_BYTES, transcribe_voice_note
 
 
 router = APIRouter()
@@ -212,21 +213,37 @@ def dispatch(order_id: str, channel: str, operator: Operator = Depends(write_ope
             raise HTTPException(409, "This order does not need automated verification")
         if not _permitted(db, tenant, channel, recipient):
             raise HTTPException(409, "Record the buyer’s opt-in before contacting them")
-        revision = assessment["decision_revision"] or 0
-        existing = db.execute("""SELECT id,status FROM merchant_verification_attempts
+        return _queue_attempt(db, tenant, order_id, channel, recipient, assessment["decision_revision"] or 0,
+                              operator.actor)
+
+
+def _queue_attempt(db, tenant, order_id, channel, recipient, revision, actor):
+    attempt = uuid4().hex
+    ttl = "24 hours" if channel == WA else "15 minutes"
+    inserted = db.execute("""INSERT INTO merchant_verification_attempts
+        (tenant_id,id,order_id,channel,connector_id,actor,recipient,expected_revision,status,expires_at)
+        VALUES (?,?,?,?,?,?,?,?,'queued',now()+CAST(? AS interval))
+        ON CONFLICT (tenant_id,order_id,channel,expected_revision) DO NOTHING""",
+                          (tenant, attempt, order_id, channel, channel, actor, recipient, revision, ttl)).rowcount
+    if not inserted:
+        return dict(db.execute("""SELECT id,status FROM merchant_verification_attempts
             WHERE tenant_id=? AND order_id=? AND channel=? AND expected_revision=?""",
-                              (tenant, order_id, channel, revision)).fetchone()
-        if existing:
-            return dict(existing)
-        attempt = uuid4().hex
-        ttl = "24 hours" if channel == WA else "15 minutes"
-        db.execute("""INSERT INTO merchant_verification_attempts
-            (tenant_id,id,order_id,channel,connector_id,actor,recipient,expected_revision,status,expires_at)
-            VALUES (?,?,?,?,?,?,?,?,'queued',now()+CAST(? AS interval))""",
-                   (tenant, attempt, order_id, channel, channel, operator.actor, recipient, revision, ttl))
-        enqueue(db, tenant, "buyer_contact", attempt, {"attempt": attempt})
-        audit(db, tenant, operator.actor, "contact_queued", order_id=order_id, reference=channel)
+                               (tenant, order_id, channel, revision)).fetchone())
+    enqueue(db, tenant, "buyer_contact", attempt, {"attempt": attempt})
+    audit(db, tenant, actor, "contact_queued", order_id=order_id, reference=channel)
     return {"id": attempt, "status": "queued"}
+
+
+def queue_shopify_confirmation(db, tenant, order_id, phone):
+    if not enabled() or not (phone := normalize_phone(phone)):
+        return
+    try:
+        _config(db, tenant, WA)
+    except KeyError:
+        return
+    recipient = _recipient(tenant, phone)
+    if _permitted(db, tenant, WA, recipient):
+        _queue_attempt(db, tenant, order_id, WA, recipient, 0, "shopify-auto-confirm")
 
 
 def _attempt(db, tenant, attempt):
@@ -321,6 +338,11 @@ def _apply(db, tenant, attempt, text, intent, source, phone=None):
         _change(db, tenant, attempt["id"], "waiting_review")
         return
     order, _ = validated
+    if intent == "CONFIRM" and db.execute("""SELECT 1 FROM audit_events
+        WHERE tenant_id=? AND order_id=? AND action='buyer_conversation_issue' AND
+        (reference LIKE 'address_change:%' OR reference LIKE 'delay:%')""",
+                                         (tenant, order["order_id"])).fetchone():
+        return
     with update_state(db, tenant, (order["order_id"],)) as state:
         service.apply_verification(state, order, text, intent, source, "verification-worker")
     _change(db, tenant, attempt["id"], {"CONFIRM": "confirmed", "DENY": "denied"}.get(intent, "waiting_review"))
@@ -453,7 +475,17 @@ def _wa_message(db, tenant, account, message):
     if not attempt or attempt["status"] not in ACTIONABLE:
         return
     if kind == "text" and isinstance(text, str) and 0 < len(text.strip()) <= 2000:
-        _apply(db, tenant, attempt, text, parse_reply(text), "whatsapp", phone)
+        intent = interpret(text)
+        if intent in ("CONFIRM", "DENY"):
+            _apply(db, tenant, attempt, text, intent, "whatsapp", phone)
+        elif _valid(db, tenant, attempt, phone):
+            _change(db, tenant, attempt["id"], "waiting_review")
+            reference = f"{intent}:{attempt['id']}"
+            if not db.execute("""SELECT 1 FROM audit_events WHERE tenant_id=? AND order_id=?
+                AND action='buyer_conversation_issue' AND reference=?""",
+                              (tenant, attempt["order_id"], reference)).fetchone():
+                audit(db, tenant, "whatsapp", "buyer_conversation_issue",
+                      order_id=attempt["order_id"], reference=reference)
     elif kind == "audio":
         media_id = (message.get("audio") or {}).get("id")
         if isinstance(media_id, str) and re.fullmatch(r"[0-9]{1,32}", media_id) and _valid(db, tenant, attempt, phone):

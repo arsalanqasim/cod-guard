@@ -16,7 +16,7 @@ from merchant_integration_routes import owner_write
 from operators import Operator
 import service
 from presentation_routes import OrderNumber, Presentation, _can_send, _order, linked_order_id, presentation, presentation_settings
-from records import connect, select_orders, write
+from records import audit, connect, select_orders, write
 from storage import update_state
 
 
@@ -153,7 +153,7 @@ def respond(token: PhoneToken, choice: Annotated[Literal["confirm", "cancel"], F
     return _screen(external_id, "Order cancelled", "COD-Guard recorded your response for this test order.")
 
 
-def record_demo_reply(config, external_id, choice, source, *, validate):
+def record_demo_reply(config, external_id, choice, source, *, validate, scenario=None, message_key=None):
     """Use the order lock to give the first valid classroom reply the decision."""
     with write(service.STATE_PATH, tenant_id=config.tenant) as db:
         order_id = linked_order_id(db, config, external_id)
@@ -164,7 +164,20 @@ def record_demo_reply(config, external_id, choice, source, *, validate):
         with update_state(db, config.tenant, (order_id,), emit_integrations=False) as state:
             if validate() is False:
                 return False
-            if not _can_send(config, order, service.assess_order(order, state=state)):
+            assessment = service.assess_order(order, state=state)
+            if not _can_send(config, order, assessment, existing_reply=True):
+                return False
+            if scenario:
+                if db.execute("""SELECT 1 FROM audit_events WHERE tenant_id=? AND order_id=?
+                    AND action='buyer_conversation_issue' AND reference=?""",
+                              (config.tenant, order_id, f"{scenario}:{message_key}")).fetchone():
+                    return False
+                first = db.execute("""SELECT 1 FROM audit_events WHERE tenant_id=? AND order_id=?
+                    AND action='buyer_conversation_issue'""", (config.tenant, order_id)).fetchone() is None
+                audit(db, config.tenant, source, "buyer_conversation_issue", order_id=order_id,
+                      reference=f"{scenario}:{message_key}")
+                return first
+            if choice == "confirm" and assessment["buyer_scenario"] in ("address_change", "delay"):
                 return False
             intent = "CONFIRM" if choice == "confirm" else "DENY"
             service.apply_verification(state, order, choice.title(), intent, source, source)
