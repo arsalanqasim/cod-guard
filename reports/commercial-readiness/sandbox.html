@@ -631,7 +631,7 @@
 
   <main class="wrap">
     <section class="hero">
-      <div class="eyebrow">Self-Contained · Zero External CDNs · Built 2026-12-20 08:36 UTC</div>
+      <div class="eyebrow">Self-Contained · Zero External CDNs · Built 2026-12-20 10:23 UTC</div>
       <h1>Pre-Dispatch Intelligence for Pakistani Cash-on-Delivery</h1>
       <p>
         Explore how COD-Guard scores pre-dispatch refusal risk, protects ambiguous Roman Urdu and Urdu
@@ -837,7 +837,8 @@
         <div class="meta-strip">
           <span><strong>Source:</strong> <code>reports/commercial-readiness/reliability_benchmark.json</code></span>
           <span><strong>Environment:</strong> synthetic / isolated SQLite / mocked WhatsApp transport (no live merchant traffic)</span>
-          <span><strong>Recorded:</strong> 2026-12-20T08:35:09.079903+00:00</span>
+          <span><strong>Reliability gate:</strong> Passed</span>
+          <span><strong>Recorded:</strong> 2026-12-20T10:22:49.010547+00:00</span>
         </div>
         <div class="kpi-grid kpi-grid-4">
           <div class="kpi-card">
@@ -848,7 +849,7 @@
           <div class="kpi-card">
             <div class="kpi-label">Duplicate Sends</div>
             <div class="kpi-value mono status-ok">0</div>
-            <div class="kpi-sub">Target: 0 under timeout/retry</div>
+            <div class="kpi-sub">Target: 0 after contention retries</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Cross-Tenant Leaks</div>
@@ -878,30 +879,30 @@
             <tr>
               <td class="mono"><strong>1</strong> worker(s)</td>
               <td class="mono num">104</td>
-              <td class="mono num">22.7 ms</td>
-              <td class="mono num">39.1 ms</td>
-              <td class="mono num">55.4 ms</td>
-              <td class="mono num">38.3 req/s</td>
+              <td class="mono num">17.3 ms</td>
+              <td class="mono num">28.6 ms</td>
+              <td class="mono num">53.0 ms</td>
+              <td class="mono num">51.5 req/s</td>
               <td class="mono num">0</td>
             </tr>
 
             <tr>
               <td class="mono"><strong>4</strong> worker(s)</td>
               <td class="mono num">104</td>
-              <td class="mono num">65.1 ms</td>
-              <td class="mono num">86.8 ms</td>
-              <td class="mono num">136.3 ms</td>
-              <td class="mono num">58.9 req/s</td>
+              <td class="mono num">41.4 ms</td>
+              <td class="mono num">76.1 ms</td>
+              <td class="mono num">115.7 ms</td>
+              <td class="mono num">81.4 req/s</td>
               <td class="mono num">0</td>
             </tr>
 
             <tr>
               <td class="mono"><strong>8</strong> worker(s)</td>
               <td class="mono num">104</td>
-              <td class="mono num">139.0 ms</td>
-              <td class="mono num">188.9 ms</td>
-              <td class="mono num">307.2 ms</td>
-              <td class="mono num">55.1 req/s</td>
+              <td class="mono num">84.0 ms</td>
+              <td class="mono num">243.3 ms</td>
+              <td class="mono num">258.9 ms</td>
+              <td class="mono num">65.5 req/s</td>
               <td class="mono num">0</td>
             </tr>
             </tbody>
@@ -911,7 +912,7 @@
           <summary>Inspect raw benchmark JSON</summary>
           <pre>{
   &quot;mode&quot;: &quot;synthetic / isolated SQLite / mocked WhatsApp transport (no live merchant traffic)&quot;,
-  &quot;generated_at&quot;: &quot;2026-12-20T08:35:09.079903+00:00&quot;,
+  &quot;generated_at&quot;: &quot;2026-12-20T10:22:49.010547+00:00&quot;,
   &quot;hardware&quot;: {
     &quot;platform&quot;: &quot;Windows-11-10.0.26300-SP0&quot;,
     &quot;python_version&quot;: &quot;3.13.3&quot;,
@@ -922,67 +923,79 @@
     &quot;1&quot;: {
       &quot;concurrency&quot;: 1,
       &quot;total_requests&quot;: 104,
-      &quot;wall_time_s&quot;: 2.7182,
+      &quot;wall_time_s&quot;: 2.0193,
       &quot;errors_5xx&quot;: 0,
       &quot;unexpected_errors&quot;: 0,
       &quot;duplicate_sends&quot;: 0,
+      &quot;burst_mock_sends_by_order&quot;: {
+        &quot;shopify-0da747935fca256f33f9a0bd1f93df9b&quot;: 1,
+        &quot;shopify-0f9bb50e1a2f0cfea61265f04ee87cb1&quot;: 1
+      },
+      &quot;expected_order_ids&quot;: [
+        &quot;shopify-0da747935fca256f33f9a0bd1f93df9b&quot;,
+        &quot;shopify-0f9bb50e1a2f0cfea61265f04ee87cb1&quot;
+      ],
+      &quot;mock_sends_by_order&quot;: {
+        &quot;shopify-0da747935fca256f33f9a0bd1f93df9b&quot;: 1,
+        &quot;shopify-0f9bb50e1a2f0cfea61265f04ee87cb1&quot;: 1
+      },
       &quot;cross_tenant_leaks&quot;: 0,
-      &quot;p50_ms&quot;: 22.731,
-      &quot;p95_ms&quot;: 39.1,
-      &quot;p99_ms&quot;: 55.432,
-      &quot;mean_ms&quot;: 26.077,
-      &quot;throughput_rps&quot;: 38.26,
+      &quot;p50_ms&quot;: 17.255,
+      &quot;p95_ms&quot;: 28.624,
+      &quot;p99_ms&quot;: 52.955,
+      &quot;mean_ms&quot;: 19.378,
+      &quot;throughput_rps&quot;: 51.5,
       &quot;profiles&quot;: {
         &quot;consent_idempotency&quot;: {
           &quot;count&quot;: 4,
-          &quot;p50_ms&quot;: 32.167,
-          &quot;p95_ms&quot;: 33.533,
-          &quot;p99_ms&quot;: 33.563,
+          &quot;p50_ms&quot;: 28.776,
+          &quot;p95_ms&quot;: 29.211,
+          &quot;p99_ms&quot;: 29.258,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;cross_tenant_probe&quot;: {
           &quot;count&quot;: 20,
-          &quot;p50_ms&quot;: 17.775,
-          &quot;p95_ms&quot;: 20.261,
-          &quot;p99_ms&quot;: 20.286,
+          &quot;p50_ms&quot;: 14.412,
+          &quot;p95_ms&quot;: 16.318,
+          &quot;p99_ms&quot;: 16.353,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;detail_read&quot;: {
           &quot;count&quot;: 24,
-          &quot;p50_ms&quot;: 19.098,
-          &quot;p95_ms&quot;: 22.353,
-          &quot;p99_ms&quot;: 24.815,
+          &quot;p50_ms&quot;: 16.504,
+          &quot;p95_ms&quot;: 18.036,
+          &quot;p99_ms&quot;: 18.107,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;list_orders&quot;: {
           &quot;count&quot;: 20,
-          &quot;p50_ms&quot;: 23.466,
-          &quot;p95_ms&quot;: 29.577,
-          &quot;p99_ms&quot;: 48.963,
+          &quot;p50_ms&quot;: 16.495,
+          &quot;p95_ms&quot;: 20.52,
+          &quot;p99_ms&quot;: 29.749,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;send_idempotency&quot;: {
           &quot;count&quot;: 12,
-          &quot;p50_ms&quot;: 24.562,
-          &quot;p95_ms&quot;: 57.279,
-          &quot;p99_ms&quot;: 59.036,
+          &quot;p50_ms&quot;: 22.46,
+          &quot;p95_ms&quot;: 55.38,
+          &quot;p99_ms&quot;: 57.12,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;shopify_dup_webhook&quot;: {
           &quot;count&quot;: 24,
-          &quot;p50_ms&quot;: 37.307,
-          &quot;p95_ms&quot;: 40.066,
-          &quot;p99_ms&quot;: 40.776,
+          &quot;p50_ms&quot;: 22.093,
+          &quot;p95_ms&quot;: 24.76,
+          &quot;p99_ms&quot;: 25.231,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
@@ -992,67 +1005,79 @@
     &quot;4&quot;: {
       &quot;concurrency&quot;: 4,
       &quot;total_requests&quot;: 104,
-      &quot;wall_time_s&quot;: 1.766,
+      &quot;wall_time_s&quot;: 1.2776,
       &quot;errors_5xx&quot;: 0,
       &quot;unexpected_errors&quot;: 0,
       &quot;duplicate_sends&quot;: 0,
+      &quot;burst_mock_sends_by_order&quot;: {
+        &quot;shopify-0da747935fca256f33f9a0bd1f93df9b&quot;: 1,
+        &quot;shopify-0f9bb50e1a2f0cfea61265f04ee87cb1&quot;: 1
+      },
+      &quot;expected_order_ids&quot;: [
+        &quot;shopify-0da747935fca256f33f9a0bd1f93df9b&quot;,
+        &quot;shopify-0f9bb50e1a2f0cfea61265f04ee87cb1&quot;
+      ],
+      &quot;mock_sends_by_order&quot;: {
+        &quot;shopify-0da747935fca256f33f9a0bd1f93df9b&quot;: 1,
+        &quot;shopify-0f9bb50e1a2f0cfea61265f04ee87cb1&quot;: 1
+      },
       &quot;cross_tenant_leaks&quot;: 0,
-      &quot;p50_ms&quot;: 65.134,
-      &quot;p95_ms&quot;: 86.791,
-      &quot;p99_ms&quot;: 136.292,
-      &quot;mean_ms&quot;: 67.267,
-      &quot;throughput_rps&quot;: 58.89,
+      &quot;p50_ms&quot;: 41.448,
+      &quot;p95_ms&quot;: 76.058,
+      &quot;p99_ms&quot;: 115.66,
+      &quot;mean_ms&quot;: 47.17,
+      &quot;throughput_rps&quot;: 81.4,
       &quot;profiles&quot;: {
         &quot;consent_idempotency&quot;: {
           &quot;count&quot;: 4,
-          &quot;p50_ms&quot;: 98.163,
-          &quot;p95_ms&quot;: 120.88,
-          &quot;p99_ms&quot;: 122.201,
+          &quot;p50_ms&quot;: 77.613,
+          &quot;p95_ms&quot;: 110.746,
+          &quot;p99_ms&quot;: 115.219,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;cross_tenant_probe&quot;: {
           &quot;count&quot;: 20,
-          &quot;p50_ms&quot;: 53.856,
-          &quot;p95_ms&quot;: 62.061,
-          &quot;p99_ms&quot;: 63.622,
+          &quot;p50_ms&quot;: 37.697,
+          &quot;p95_ms&quot;: 50.333,
+          &quot;p99_ms&quot;: 54.793,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;detail_read&quot;: {
           &quot;count&quot;: 24,
-          &quot;p50_ms&quot;: 66.159,
-          &quot;p95_ms&quot;: 83.262,
-          &quot;p99_ms&quot;: 84.54,
+          &quot;p50_ms&quot;: 38.591,
+          &quot;p95_ms&quot;: 45.833,
+          &quot;p99_ms&quot;: 48.045,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;list_orders&quot;: {
           &quot;count&quot;: 20,
-          &quot;p50_ms&quot;: 70.668,
-          &quot;p95_ms&quot;: 79.983,
-          &quot;p99_ms&quot;: 80.344,
+          &quot;p50_ms&quot;: 41.751,
+          &quot;p95_ms&quot;: 72.284,
+          &quot;p99_ms&quot;: 79.097,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;send_idempotency&quot;: {
           &quot;count&quot;: 12,
-          &quot;p50_ms&quot;: 57.482,
-          &quot;p95_ms&quot;: 147.646,
-          &quot;p99_ms&quot;: 158.331,
+          &quot;p50_ms&quot;: 39.643,
+          &quot;p95_ms&quot;: 108.169,
+          &quot;p99_ms&quot;: 122.271,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;shopify_dup_webhook&quot;: {
           &quot;count&quot;: 24,
-          &quot;p50_ms&quot;: 66.632,
-          &quot;p95_ms&quot;: 79.516,
-          &quot;p99_ms&quot;: 85.58,
+          &quot;p50_ms&quot;: 56.361,
+          &quot;p95_ms&quot;: 73.49,
+          &quot;p99_ms&quot;: 75.008,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
@@ -1062,67 +1087,76 @@
     &quot;8&quot;: {
       &quot;concurrency&quot;: 8,
       &quot;total_requests&quot;: 104,
-      &quot;wall_time_s&quot;: 1.886,
+      &quot;wall_time_s&quot;: 1.5891,
       &quot;errors_5xx&quot;: 0,
       &quot;unexpected_errors&quot;: 0,
       &quot;duplicate_sends&quot;: 0,
+      &quot;burst_mock_sends_by_order&quot;: {},
+      &quot;expected_order_ids&quot;: [
+        &quot;shopify-0da747935fca256f33f9a0bd1f93df9b&quot;,
+        &quot;shopify-0f9bb50e1a2f0cfea61265f04ee87cb1&quot;
+      ],
+      &quot;mock_sends_by_order&quot;: {
+        &quot;shopify-0da747935fca256f33f9a0bd1f93df9b&quot;: 1,
+        &quot;shopify-0f9bb50e1a2f0cfea61265f04ee87cb1&quot;: 1
+      },
       &quot;cross_tenant_leaks&quot;: 0,
-      &quot;p50_ms&quot;: 138.959,
-      &quot;p95_ms&quot;: 188.929,
-      &quot;p99_ms&quot;: 307.198,
-      &quot;mean_ms&quot;: 142.295,
-      &quot;throughput_rps&quot;: 55.14,
+      &quot;p50_ms&quot;: 83.981,
+      &quot;p95_ms&quot;: 243.295,
+      &quot;p99_ms&quot;: 258.875,
+      &quot;mean_ms&quot;: 113.372,
+      &quot;throughput_rps&quot;: 65.45,
       &quot;profiles&quot;: {
         &quot;consent_idempotency&quot;: {
           &quot;count&quot;: 4,
-          &quot;p50_ms&quot;: 282.866,
-          &quot;p95_ms&quot;: 350.869,
-          &quot;p99_ms&quot;: 356.915,
+          &quot;p50_ms&quot;: 158.625,
+          &quot;p95_ms&quot;: 188.841,
+          &quot;p99_ms&quot;: 192.123,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;cross_tenant_probe&quot;: {
           &quot;count&quot;: 20,
-          &quot;p50_ms&quot;: 104.876,
-          &quot;p95_ms&quot;: 124.96,
-          &quot;p99_ms&quot;: 134.733,
+          &quot;p50_ms&quot;: 66.435,
+          &quot;p95_ms&quot;: 84.072,
+          &quot;p99_ms&quot;: 84.078,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;detail_read&quot;: {
           &quot;count&quot;: 24,
-          &quot;p50_ms&quot;: 134.131,
-          &quot;p95_ms&quot;: 160.674,
-          &quot;p99_ms&quot;: 179.745,
+          &quot;p50_ms&quot;: 77.078,
+          &quot;p95_ms&quot;: 91.013,
+          &quot;p99_ms&quot;: 92.426,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;list_orders&quot;: {
           &quot;count&quot;: 20,
-          &quot;p50_ms&quot;: 168.492,
-          &quot;p95_ms&quot;: 182.517,
-          &quot;p99_ms&quot;: 196.675,
+          &quot;p50_ms&quot;: 101.222,
+          &quot;p95_ms&quot;: 202.807,
+          &quot;p99_ms&quot;: 219.743,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;send_idempotency&quot;: {
           &quot;count&quot;: 12,
-          &quot;p50_ms&quot;: 105.143,
-          &quot;p95_ms&quot;: 229.085,
-          &quot;p99_ms&quot;: 269.788,
+          &quot;p50_ms&quot;: 65.273,
+          &quot;p95_ms&quot;: 96.586,
+          &quot;p99_ms&quot;: 101.349,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0
         },
         &quot;shopify_dup_webhook&quot;: {
           &quot;count&quot;: 24,
-          &quot;p50_ms&quot;: 157.115,
-          &quot;p95_ms&quot;: 172.89,
-          &quot;p99_ms&quot;: 185.575,
+          &quot;p50_ms&quot;: 233.956,
+          &quot;p95_ms&quot;: 258.722,
+          &quot;p99_ms&quot;: 261.874,
           &quot;errors_5xx&quot;: 0,
           &quot;unexpected_errors&quot;: 0,
           &quot;cross_tenant_leaks&quot;: 0

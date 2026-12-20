@@ -7,7 +7,8 @@ from __future__ import annotations
 import re
 import threading
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
 from typing import Any
 
 PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
@@ -131,6 +132,21 @@ def _format_labels(labels: dict[str, str]) -> str:
     return f"{{{body}}}"
 
 
+ALERT_WINDOW_SECONDS = 300
+
+
+@dataclass(slots=True)
+class _AlertBucket:
+    second: int
+    requests: int = 0
+    errors: int = 0
+    durations: list[int] = field(default_factory=lambda: [0] * (len(DURATION_BUCKETS) + 1))
+    maximum: float = 0.0
+    invalid: int = 0
+    sent: int = 0
+    timeouts: int = 0
+
+
 class _MetricsRegistry:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -138,6 +154,7 @@ class _MetricsRegistry:
 
     def reset(self) -> None:
         with self._lock:
+            self._window: deque[_AlertBucket] = deque()
             self._http_requests: dict[tuple[str, str, str], int] = defaultdict(int)
             self._duration_buckets: list[int] = [0] * len(DURATION_BUCKETS)
             self._duration_inf: int = 0
@@ -147,6 +164,30 @@ class _MetricsRegistry:
             self._webhooks: dict[tuple[str, str], int] = defaultdict(int)
             self._verifications: dict[str, int] = defaultdict(int)
             self._risk_bands: dict[str, int] = defaultdict(int)
+
+    def _current(self) -> _AlertBucket:
+        # Called under the registry lock. Memory is bounded regardless of traffic.
+        now = int(time.monotonic())
+        while self._window and self._window[0].second <= now - ALERT_WINDOW_SECONDS:
+            self._window.popleft()
+        if not self._window or self._window[-1].second != now:
+            self._window.append(_AlertBucket(now))
+        return self._window[-1]
+
+    def recent(self) -> _AlertBucket:
+        with self._lock:
+            current = self._current()
+            result = _AlertBucket(current.second)
+            for sample in self._window:
+                result.requests += sample.requests
+                result.errors += sample.errors
+                result.invalid += sample.invalid
+                result.sent += sample.sent
+                result.timeouts += sample.timeouts
+                result.maximum = max(result.maximum, sample.maximum)
+                for idx, count in enumerate(sample.durations):
+                    result.durations[idx] += count
+            return result
 
     def record_request(self, method: str, path: str, status_code: int, duration_ms: float) -> None:
         norm_method = (method or "UNKNOWN").upper()
@@ -160,14 +201,20 @@ class _MetricsRegistry:
             self._duration_sum += dur
             if dur > self._duration_max:
                 self._duration_max = dur
+            sample = self._current()
+            sample.requests += 1
+            sample.errors += int(s_class == "5xx")
+            sample.maximum = max(sample.maximum, dur)
             placed = False
             for idx, upper in enumerate(DURATION_BUCKETS):
                 if dur <= upper:
                     self._duration_buckets[idx] += 1
+                    sample.durations[idx] += 1
                     placed = True
                     break
             if not placed:
                 self._duration_inf += 1
+                sample.durations[-1] += 1
 
     def record_webhook(self, provider: str, result: str) -> None:
         prov = (provider or "unknown").lower().strip()[:40]
@@ -176,6 +223,8 @@ class _MetricsRegistry:
             res = "error"
         with self._lock:
             self._webhooks[(prov, res)] += 1
+            if res == "invalid_signature":
+                self._current().invalid += 1
 
     def record_verification(self, event: str) -> None:
         ev = (event or "unclear").lower().strip()
@@ -183,6 +232,10 @@ class _MetricsRegistry:
             ev = "unclear"
         with self._lock:
             self._verifications[ev] += 1
+            if ev == "sent":
+                self._current().sent += 1
+            elif ev == "timeout":
+                self._current().timeouts += 1
 
     def record_risk_band(self, band: str) -> None:
         norm = (band or "").upper().strip()
@@ -307,20 +360,16 @@ def render_prometheus() -> str:
 
 
 def evaluate_alerts(ready_ok: bool, model_ok: bool, queue_conflicts: int = 0) -> dict[str, Any]:
-    snap = _REGISTRY.snapshot()
-    total_requests = sum(snap["http_requests"].values())
-    server_errors = sum(v for (_, _, sc), v in snap["http_requests"].items() if sc == "5xx")
-    error_rate_5xx = (server_errors / total_requests) if total_requests > 0 else 0.0
+    sample = _REGISTRY.recent()
+    total_requests = sample.requests
+    server_errors = sample.errors
+    error_rate_5xx = (server_errors / total_requests) if total_requests else 0.0
     p95_ms = _estimate_percentile_ms(
-        snap["duration_buckets"],
-        snap["duration_inf"],
-        snap["duration_count"],
-        snap["duration_max"],
-        quantile=0.95,
+        sample.durations[:-1], sample.durations[-1], total_requests, sample.maximum
     )
-    invalid_signatures = sum(v for (_, res), v in snap["webhooks"].items() if res == "invalid_signature")
-    ver_sent = snap["verifications"].get("sent", 0)
-    ver_timeout = snap["verifications"].get("timeout", 0)
+    invalid_signatures = sample.invalid
+    ver_sent = sample.sent
+    ver_timeout = sample.timeouts
     ver_total = ver_sent + ver_timeout
     timeout_rate = (ver_timeout / ver_total) if ver_total > 0 else 0.0
     conflicts = max(0, int(queue_conflicts))
@@ -393,6 +442,7 @@ def evaluate_alerts(ready_ok: bool, model_ok: bool, queue_conflicts: int = 0) ->
         "status": status,
         "alerts": alerts,
         "summary": {
+            "window_seconds": ALERT_WINDOW_SECONDS,
             "ready_ok": bool(ready_ok),
             "model_ok": bool(model_ok),
             "total_requests": total_requests,

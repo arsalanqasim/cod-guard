@@ -16,11 +16,12 @@ Urdu voice notes.
 > it: the [public benchmark](docs/BENCHMARK.md) is generated from a
 > hash-locked test split under a written metric protocol, with method and
 > limitations attached. The bundled benchmark runs on a documented
-> synthetic dataset while seller pilots are onboarded; no merchant
-> results are claimed until they are measured.
+> synthetic dataset. Merchant validation is planned. No merchant outcomes
+> or savings have been measured.
 
 **Commercial & Engineering Docs:**
 [Interactive Sandbox](reports/commercial-readiness/sandbox.html) ([raw download](https://raw.githubusercontent.com/arsalanqasim/cod-guard/main/reports/commercial-readiness/sandbox.html)) ·
+[Risk diagnostics](docs/RISK_DIAGNOSTICS.md) ·
 [Engineering Case Study](docs/ENGINEERING_CASE_STUDY.md) ·
 [Operating Cost Model](docs/OPERATING_COST_MODEL.md) ·
 [Operator Runbook](docs/OPERATOR_RUNBOOK.md) ·
@@ -181,13 +182,17 @@ Production readiness endpoints and verification commands are documented in the
 | Endpoint / Script | Purpose |
 | --- | --- |
 | `GET /metrics/prometheus` | Prometheus counters & latency histograms (`cod_guard_http_requests_total`, `cod_guard_http_request_duration_ms`, `cod_guard_webhook_events_total`, `cod_guard_verification_events_total`, `cod_guard_risk_predictions_total`) |
-| `GET /ops/alerts` | Rolling SLO checks (`5xx_error_rate > 5%`, `http_p95_ms > 500`, `invalid_signature_spike >= 10`, `provider_timeout_rate > 20%`, readiness down, `queue_conflicts >= 10`) |
+| `GET /ops/alerts` | Five-minute per-process SLO checks with current readiness and queue state (`5xx_error_rate > 5%`, `http_p95_ms > 500`, `invalid_signature_spike >= 10`, `provider_timeout_rate > 20%`, readiness down, `queue_conflicts >= 10`) |
 | `GET /monitoring/model` | Feature/prediction drift alerts (order amount PSI, city JSD, risk-band JSD, missing features, outcome degradation) |
 | `python scripts/benchmark_reliability.py` | Runs concurrent load & safety invariant checks (concurrency `1 / 4 / 8`, duplicate sends, cross-tenant leaks) |
 | `python scripts/verify_backup_restore.py` | Verifies backup/restore checksum integrity and post-restore readiness |
 | `python scripts/build_cod_guard_sandbox.py` | Regenerates the self-contained [interactive sandbox](reports/commercial-readiness/sandbox.html) (embeds `reports/commercial-readiness/reliability_benchmark.json` when present) |
 
-**Measured synthetic reliability benchmark** (`reports/commercial-readiness/reliability_benchmark.json`, isolated SQLite + mocked WhatsApp transport, `312` requests across concurrency `1 / 4 / 8`): peak **58.9 req/s** (`22.7 ms` / `65.1 ms` / `139.0 ms` p50), **`0` duplicate sends**, **`0` cross-tenant leaks**, and **`0` 5xx errors**. Disaster-recovery verification confirmed online backup/restore SHA-256 checksums, `PRAGMA integrity_check == ok`, and deterministic model rollback (`v2 → v1`).
+**Validation diagnostics.** See the risk diagnostics for cost profiles selected on validation data, a precision-recall curve, calibration and synthetic distribution shifts.
+
+**Reliability checks.** The SQLite benchmark requires exactly one mock send for each of two eligible orders at each level. Five attempts per order compete in the burst. A sixth request for each order runs sequentially after contention clears, following the provider adapter’s busy-retry contract. The report records pre-retry and final mock counts separately. In the recorded eight-worker run, both eligible sends required a post-burst retry. Missing or extra sends, unexpected responses, incorrect order counts, isolation failures or HTTP 5xx errors fail the gate. A separate service-backed suite in `tests/test_merchant_platform.py` exercises concurrent tenants with PostgreSQL, Redis and Celery. The SQLite numbers below do not estimate service-backed throughput.
+
+**Measured synthetic reliability benchmark** (`reports/commercial-readiness/reliability_benchmark.json`, isolated SQLite + mocked WhatsApp transport, `312` requests across concurrency `1 / 4 / 8`): peak **81.4 req/s** (`17.3 ms` / `41.4 ms` / `84.0 ms` p50), **`0` duplicate sends**, **`0` cross-tenant leaks**, and **`0` 5xx errors**. Disaster-recovery verification confirmed online backup/restore SHA-256 checksums, `PRAGMA integrity_check == ok`, and deterministic model rollback (`v2 → v1`).
 
 ## Channels and evidence
 

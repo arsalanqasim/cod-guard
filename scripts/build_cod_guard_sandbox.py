@@ -217,10 +217,12 @@ python scripts/build_cod_guard_sandbox.py</pre>
     )
 
     safe_json = html.escape(json.dumps(data, indent=2))
+    gate = {True: "Passed", False: "Failed"}.get(data.get("invariants_passed"), "Unknown")
     return f"""
         <div class="meta-strip">
           <span><strong>Source:</strong> <code>reports/commercial-readiness/{html.escape(source_path.name)}</code></span>
           <span><strong>Environment:</strong> {html.escape(str(env_label))}</span>
+          <span><strong>Reliability gate:</strong> {gate}</span>
           <span><strong>Recorded:</strong> {html.escape(str(generated_at))}</span>
         </div>
         <div class="kpi-grid kpi-grid-4">
@@ -232,7 +234,7 @@ python scripts/build_cod_guard_sandbox.py</pre>
           <div class="kpi-card">
             <div class="kpi-label">Duplicate Sends</div>
             <div class="kpi-value mono {dup_class}">{_fmt_num(dup_total, 0)}</div>
-            <div class="kpi-sub">Target: 0 under timeout/retry</div>
+            <div class="kpi-sub">Target: 0 after contention retries</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Cross-Tenant Leaks</div>

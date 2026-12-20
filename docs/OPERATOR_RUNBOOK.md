@@ -36,7 +36,9 @@ Exposes Prometheus-format counters and latency histograms for scraping:
 | `cod_guard_risk_predictions_total` | Counter | Monitor prediction throughput across `GREEN` / `AMBER` / `RED` bands and model versions |
 
 ### `GET /ops/alerts`
-Evaluates rolling operational SLOs and returns active alert conditions:
+The current API process evaluates HTTP errors, histogram p95, signature failures and provider timeouts over the most recent 300 one-second buckets, including the current second. Old events expire even when traffic stops. Restarting the process clears the window. Readiness and the requesting tenant’s queue conflict count are current checks. Prometheus counters remain cumulative. For a fleet-wide view, aggregate counter changes across workers in Prometheus.
+
+Active alert conditions:
 
 | Alert Trigger | Threshold | Severity | Immediate Action |
 | --- | --- | --- | --- |

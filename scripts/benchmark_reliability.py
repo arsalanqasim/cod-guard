@@ -185,7 +185,7 @@ def _run_level(main, service, cloud, workers):
                 for oid in send_targets:
                     for _ in range(2):
                         tasks.append(("consent_idempotency", oid))
-                    for _ in range(6):
+                    for _ in range(5):
                         tasks.append(("send_idempotency", oid))
                 # 5. Cross-tenant isolation probes (20)
                 for i in range(20):
@@ -236,13 +236,16 @@ def _run_level(main, service, cloud, workers):
                         )
                         if r.status_code >= 500:
                             err_5xx = 1
-                        elif r.status_code not in (200, 409):
+                        elif r.status_code != 200:
                             unexpected = 1
                     elif kind == "send_idempotency":
                         r = client.post(f"{PREFIX}/orders/{arg}/send", headers=auth_a)
                         if r.status_code >= 500:
                             err_5xx = 1
-                        elif r.status_code not in (200, 409):
+                        elif r.status_code == 409 and r.json().get("detail", "").startswith("WhatsApp is busy;"):
+                            # The service explicitly requires the caller to retry after contention.
+                            pass
+                        elif r.status_code != 200:
                             unexpected = 1
                     elif kind == "cross_tenant_probe":
                         probe_a = arg % 2 == 0
@@ -258,6 +261,11 @@ def _run_level(main, service, cloud, workers):
                 t0 = time.perf_counter()
                 with ThreadPoolExecutor(max_workers=workers) as pool:
                     results = list(pool.map(execute, tasks))
+                # A simultaneous burst can leave every request for one order busy.
+                # Keep the sixth attempt per order for the post-burst client retry.
+                burst_sends = dict(send_counts)
+                for oid in send_targets:
+                    results.append(execute(("send_idempotency", oid)))
                 wall_s = time.perf_counter() - t0
 
                 latencies = sorted(r[1] for r in results)
@@ -299,6 +307,9 @@ def _run_level(main, service, cloud, workers):
                     "errors_5xx": errors_5xx,
                     "unexpected_errors": unexpected_errors,
                     "duplicate_sends": duplicate_sends,
+                    "burst_mock_sends_by_order": burst_sends,
+                    "expected_order_ids": send_targets,
+                    "mock_sends_by_order": dict(send_counts),
                     "cross_tenant_leaks": cross_tenant_leaks,
                     "p50_ms": _percentile(latencies, 50),
                     "p95_ms": _percentile(latencies, 95),
@@ -312,6 +323,18 @@ def _run_level(main, service, cloud, workers):
                 for c in clients:
                     c.close()
                 clients.clear()
+
+
+def _passes(row):
+    expected = row["expected_order_ids"]
+    return (
+        row["total_requests"] == 104
+        and len(set(expected)) == 2
+        and row["mock_sends_by_order"] == dict.fromkeys(expected, 1)
+        and all(row[key] == 0 for key in (
+            "duplicate_sends", "cross_tenant_leaks", "errors_5xx", "unexpected_errors",
+        ))
+    )
 
 
 def run_benchmark():
@@ -347,10 +370,7 @@ def run_benchmark():
         for workers in CONCURRENCY_LEVELS:
             levels[str(workers)] = _run_level(main, service, cloud, workers)
 
-    all_ok = all(
-        row["duplicate_sends"] == 0 and row["cross_tenant_leaks"] == 0 and row["errors_5xx"] == 0
-        for row in levels.values()
-    )
+    all_ok = all(_passes(row) for row in levels.values())
 
     report = {
         "mode": "synthetic / isolated SQLite / mocked WhatsApp transport (no live merchant traffic)",
