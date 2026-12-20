@@ -543,3 +543,39 @@ class MerchantPlatformTests(unittest.TestCase):
                     time.sleep(0.1)
         self.assertEqual(status["status"], "done", status)
         self.assertEqual(status["result"]["intent"], "CONFIRM")
+
+    @unittest.skipUnless(os.environ.get("COD_GUARD_TEST_REDIS_URL"), "Redis broker required")
+    def test_concurrent_merchants_cross_postgres_and_redis(self):
+        """Parallel tenant submissions with a shared external order ID and real broker."""
+        from concurrent.futures import ThreadPoolExecutor
+        from celery.contrib.testing.worker import start_worker
+
+        owners = [self.client() for _ in range(4)]
+        for i, owner in enumerate(owners):
+            self.signin(owner, f"concurrent-{i}@example.test", name=f"Store {i}")
+            self.assertEqual(self.upload(owner).status_code, 201)
+
+        def submit(owner):
+            r = owner.post("/orders/shared/voice", files={"file": ("reply.ogg", b"audio", "audio/ogg")})
+            self.assertEqual(r.status_code, 202, r.text)
+            return "/orders/shared/voice/" + r.json()["job_id"]
+
+        with patch.dict(os.environ, COD_GUARD_REDIS_URL=os.environ["COD_GUARD_TEST_REDIS_URL"]), \
+                patch.object(platform_jobs, "transcribe_voice_note", return_value={"ok": True, "text": "yes"}):
+            from backend.app import worker
+
+            with start_worker(worker.app, perform_ping_check=False, queues=["voice"]), \
+                    ThreadPoolExecutor(max_workers=4) as pool:
+                urls = list(pool.map(submit, owners))
+                self.assertEqual(len(set(urls)), len(owners))
+                for i, url in enumerate(urls):
+                    self.assertEqual(owners[i - 1].get(url).status_code, 404)
+                worker.relay.run()
+                deadline = time.monotonic() + 20
+                while True:
+                    states = list(pool.map(lambda pair: pair[0].get(pair[1]).json(), zip(owners, urls)))
+                    if all(s.get("status") == "done" for s in states):
+                        break
+                    self.assertLess(time.monotonic(), deadline, states)
+                    time.sleep(0.1)
+                self.assertEqual([s["result"]["intent"] for s in states], ["CONFIRM"] * 4)
