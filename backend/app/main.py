@@ -9,9 +9,11 @@ import psycopg
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Path as PathParam, Query, Response, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, StrictBool, field_validator
+import model_monitoring
+import observability
 import service
 from jobs import JobQueue, QueueFull
 from operators import Operator, order_reader, require_operator, write_operator
@@ -45,6 +47,7 @@ if origins := merchant_auth.portal_origins():
                        allow_methods=["GET", "POST", "PUT", "DELETE"],
                        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
                        expose_headers=["X-Total-Count", "X-Next-Cursor"])
+app.add_middleware(observability.ObservabilityMiddleware)
 app.add_exception_handler(psycopg.Error, merchant_auth.database_error)
 app.include_router(merchant_auth.router)
 app.include_router(merchant_integration_routes.router)
@@ -343,6 +346,54 @@ def voice_status(order_id: str, job_id: str, response: Response, operator: Opera
 @app.get("/metrics")
 def metrics(operator: Operator = Depends(require_operator)):
     return service.live_metrics(operator.tenant_id)
+
+
+@app.get("/metrics/prometheus")
+def metrics_prometheus():
+    return PlainTextResponse(
+        observability.render_prometheus(),
+        media_type=observability.PROMETHEUS_CONTENT_TYPE,
+    )
+
+
+@app.get("/ops/alerts")
+def ops_alerts(operator: Operator = Depends(require_operator)):
+    try:
+        service.check_state()
+        ready_ok = True
+    except Exception:
+        ready_ok = False
+    try:
+        model_ok = service.model_readiness_error() is None
+    except Exception:
+        model_ok = False
+    try:
+        _, _, queue_conflicts = service.order_page(operator.tenant_id, limit=1, offset=0, view="conflicts")
+    except Exception:
+        queue_conflicts = 0
+    return observability.evaluate_alerts(ready_ok=ready_ok, model_ok=model_ok, queue_conflicts=queue_conflicts)
+
+
+@app.get("/monitoring/model")
+def monitoring_model(operator: Operator = Depends(require_operator)):
+    orders_df = service.load_orders(operator.tenant_id)
+    state = service._load_state(operator.tenant_id, messages=False)
+    bundle, status = service._available_model()
+    rows = orders_df.to_dict(orient="records") if not orders_df.empty else []
+    scores = service._batch_probabilities(bundle, rows)
+    assessments = [service._assessment(order, state, status, score) for order, score in zip(rows, scores)]
+    known_ids = {str(row["order_id"]) for row in rows}
+    outcome_rows = []
+    for order_id, outcome_value in state["outcomes"].items():
+        if str(order_id) not in known_ids:
+            continue
+        decision = state["outcome_decisions"].get(order_id) or {}
+        outcome_rows.append({
+            "order_id": order_id,
+            "outcome": outcome_value,
+            "decision": decision.get("decision"),
+        })
+    return model_monitoring.evaluate_model_health(orders_df, assessments, outcomes_df=outcome_rows)
 
 
 @app.get("/reports/savings")

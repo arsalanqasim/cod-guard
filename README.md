@@ -1,5 +1,7 @@
 # COD-Guard — Pre-Dispatch Intelligence for Cash-on-Delivery Orders
 
+[![Verify COD-Guard](https://github.com/arsalanqasim/cod-guard/actions/workflows/verify.yml/badge.svg)](https://github.com/arsalanqasim/cod-guard/actions/workflows/verify.yml)
+
 COD-Guard checks every cash-on-delivery order **before** it ships: it scores
 the order's refusal risk, verifies risky orders with the buyer on WhatsApp,
 and learns from what couriers actually deliver or return — so a seller stops
@@ -16,6 +18,36 @@ Urdu voice notes.
 > limitations attached. The bundled benchmark runs on a documented
 > synthetic dataset while seller pilots are onboarded; no merchant
 > results are claimed until they are measured.
+
+**Commercial & Engineering Docs:**
+[Interactive Sandbox](reports/commercial-readiness/sandbox.html) ([raw download](https://raw.githubusercontent.com/arsalanqasim/cod-guard/main/reports/commercial-readiness/sandbox.html)) ·
+[Engineering Case Study](docs/ENGINEERING_CASE_STUDY.md) ·
+[Operating Cost Model](docs/OPERATING_COST_MODEL.md) ·
+[Operator Runbook](docs/OPERATOR_RUNBOOK.md) ·
+[Public Benchmark](docs/BENCHMARK.md)
+
+## Replay an order locally
+
+With Python 3.13 and the dependencies in requirements.txt installed, run
+`python scripts/replay_reliability.py` from the repository root. The command
+uses synthetic inputs, temporary SQLite storage and the in-process FastAPI
+client. It ignores inherited COD_GUARD settings and replaces outbound WhatsApp
+transport with a mock. No service credentials or trained model are needed.
+
+| Event | Checked result |
+| --- | --- |
+| Submit the same signed Shopify creation twice | Queue counts of 1 then 0 and one stored order |
+| Record synthetic consent, then simulate a provider timeout | HTTP 502 and an unconfirmed attempt |
+| Retry while delivery is unknown | One total mock message submission |
+| Submit an invalid delivery signature | HTTP 401 with unchanged state |
+| Replay the signed delivery twice | Delivery reconciled against the original attempt |
+| Replay the same buyer confirmation twice | One recorded CONFIRM reply |
+
+The command prints a JSON summary and exits nonzero on a failed check.
+Run `python -m unittest discover -s tests -p test_reliability_replay.py`
+for the isolated regression test. This sequential replay exercises the
+SQLite integration routes. Live delivery, concurrent workers, the PostgreSQL
+merchant stack and commercial outcomes remain outside this test.
 
 ## Why it exists
 
@@ -141,6 +173,22 @@ active model bundle, and that its evaluation artifacts match.
 The real-data evaluation keeps model-first scoring in seller-specific
 shadow mode. [Round 9 metrics](docs/ROUND9_EVAL.md) · [Cost-model sensitivity](docs/COST_SENSITIVITY.md) · [Data provenance](docs/DATA_SOURCES.md)
 
+## Observability, drift & verification
+
+Production readiness endpoints and verification commands are documented in the
+[operator runbook](docs/OPERATOR_RUNBOOK.md):
+
+| Endpoint / Script | Purpose |
+| --- | --- |
+| `GET /metrics/prometheus` | Prometheus counters & latency histograms (`cod_guard_http_requests_total`, `cod_guard_http_request_duration_ms`, `cod_guard_webhook_events_total`, `cod_guard_verification_events_total`, `cod_guard_risk_predictions_total`) |
+| `GET /ops/alerts` | Rolling SLO checks (`5xx_error_rate > 5%`, `http_p95_ms > 500`, `invalid_signature_spike >= 10`, `provider_timeout_rate > 20%`, readiness down, `queue_conflicts >= 10`) |
+| `GET /monitoring/model` | Feature/prediction drift alerts (order amount PSI, city JSD, risk-band JSD, missing features, outcome degradation) |
+| `python scripts/benchmark_reliability.py` | Runs concurrent load & safety invariant checks (concurrency `1 / 4 / 8`, duplicate sends, cross-tenant leaks) |
+| `python scripts/verify_backup_restore.py` | Verifies backup/restore checksum integrity and post-restore readiness |
+| `python scripts/build_cod_guard_sandbox.py` | Regenerates the self-contained [interactive sandbox](reports/commercial-readiness/sandbox.html) (embeds `reports/commercial-readiness/reliability_benchmark.json` when present) |
+
+**Measured synthetic reliability benchmark** (`reports/commercial-readiness/reliability_benchmark.json`, isolated SQLite + mocked WhatsApp transport, `312` requests across concurrency `1 / 4 / 8`): peak **58.9 req/s** (`22.7 ms` / `65.1 ms` / `139.0 ms` p50), **`0` duplicate sends**, **`0` cross-tenant leaks**, and **`0` 5xx errors**. Disaster-recovery verification confirmed online backup/restore SHA-256 checksums, `PRAGMA integrity_check == ok`, and deterministic model rollback (`v2 → v1`).
+
 ## Channels and evidence
 
 | Channel | Route | Doc |
@@ -156,10 +204,12 @@ shadow mode. [Round 9 metrics](docs/ROUND9_EVAL.md) · [Cost-model sensitivity](
 
 ## Status & roadmap
 
-COD-Guard is in active development toward paid seller pilots. Current
-milestone: onboarding design-partner sellers for shadow-mode trials —
-COD-Guard scores and verifies alongside the seller's existing process,
-and savings are measured on real orders before anything is charged.
+COD-Guard has completed local engineering, observability, concurrency, and
+disaster-recovery readiness checks (`ruff`, isolated SQLite reliability
+benchmark, backup/restore & rollback verification, and PostgreSQL 17 / Redis 8
+CI). Live merchant acquisition and paid seller pilots are intentionally
+deferred until reopened — no real-merchant savings or fraud detection rates are
+claimed until measured on consenting pilot stores.
 Also ahead: Daraz live intake (gated on a seller payload proving
 buyer-phone access), Shopify App Store distribution, and the items
 tracked in [the post-audit roadmap](docs/ROADMAP_POST_AUDIT.md).

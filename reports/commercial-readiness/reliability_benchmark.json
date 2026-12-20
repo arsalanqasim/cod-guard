@@ -1,0 +1,222 @@
+{
+  "mode": "synthetic / isolated SQLite / mocked WhatsApp transport (no live merchant traffic)",
+  "generated_at": "2026-12-20T08:35:09.079903+00:00",
+  "hardware": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python_version": "3.13.3",
+    "cpu_count": 16
+  },
+  "invariants_passed": true,
+  "results": {
+    "1": {
+      "concurrency": 1,
+      "total_requests": 104,
+      "wall_time_s": 2.7182,
+      "errors_5xx": 0,
+      "unexpected_errors": 0,
+      "duplicate_sends": 0,
+      "cross_tenant_leaks": 0,
+      "p50_ms": 22.731,
+      "p95_ms": 39.1,
+      "p99_ms": 55.432,
+      "mean_ms": 26.077,
+      "throughput_rps": 38.26,
+      "profiles": {
+        "consent_idempotency": {
+          "count": 4,
+          "p50_ms": 32.167,
+          "p95_ms": 33.533,
+          "p99_ms": 33.563,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "cross_tenant_probe": {
+          "count": 20,
+          "p50_ms": 17.775,
+          "p95_ms": 20.261,
+          "p99_ms": 20.286,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "detail_read": {
+          "count": 24,
+          "p50_ms": 19.098,
+          "p95_ms": 22.353,
+          "p99_ms": 24.815,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "list_orders": {
+          "count": 20,
+          "p50_ms": 23.466,
+          "p95_ms": 29.577,
+          "p99_ms": 48.963,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "send_idempotency": {
+          "count": 12,
+          "p50_ms": 24.562,
+          "p95_ms": 57.279,
+          "p99_ms": 59.036,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "shopify_dup_webhook": {
+          "count": 24,
+          "p50_ms": 37.307,
+          "p95_ms": 40.066,
+          "p99_ms": 40.776,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        }
+      }
+    },
+    "4": {
+      "concurrency": 4,
+      "total_requests": 104,
+      "wall_time_s": 1.766,
+      "errors_5xx": 0,
+      "unexpected_errors": 0,
+      "duplicate_sends": 0,
+      "cross_tenant_leaks": 0,
+      "p50_ms": 65.134,
+      "p95_ms": 86.791,
+      "p99_ms": 136.292,
+      "mean_ms": 67.267,
+      "throughput_rps": 58.89,
+      "profiles": {
+        "consent_idempotency": {
+          "count": 4,
+          "p50_ms": 98.163,
+          "p95_ms": 120.88,
+          "p99_ms": 122.201,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "cross_tenant_probe": {
+          "count": 20,
+          "p50_ms": 53.856,
+          "p95_ms": 62.061,
+          "p99_ms": 63.622,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "detail_read": {
+          "count": 24,
+          "p50_ms": 66.159,
+          "p95_ms": 83.262,
+          "p99_ms": 84.54,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "list_orders": {
+          "count": 20,
+          "p50_ms": 70.668,
+          "p95_ms": 79.983,
+          "p99_ms": 80.344,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "send_idempotency": {
+          "count": 12,
+          "p50_ms": 57.482,
+          "p95_ms": 147.646,
+          "p99_ms": 158.331,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "shopify_dup_webhook": {
+          "count": 24,
+          "p50_ms": 66.632,
+          "p95_ms": 79.516,
+          "p99_ms": 85.58,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        }
+      }
+    },
+    "8": {
+      "concurrency": 8,
+      "total_requests": 104,
+      "wall_time_s": 1.886,
+      "errors_5xx": 0,
+      "unexpected_errors": 0,
+      "duplicate_sends": 0,
+      "cross_tenant_leaks": 0,
+      "p50_ms": 138.959,
+      "p95_ms": 188.929,
+      "p99_ms": 307.198,
+      "mean_ms": 142.295,
+      "throughput_rps": 55.14,
+      "profiles": {
+        "consent_idempotency": {
+          "count": 4,
+          "p50_ms": 282.866,
+          "p95_ms": 350.869,
+          "p99_ms": 356.915,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "cross_tenant_probe": {
+          "count": 20,
+          "p50_ms": 104.876,
+          "p95_ms": 124.96,
+          "p99_ms": 134.733,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "detail_read": {
+          "count": 24,
+          "p50_ms": 134.131,
+          "p95_ms": 160.674,
+          "p99_ms": 179.745,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "list_orders": {
+          "count": 20,
+          "p50_ms": 168.492,
+          "p95_ms": 182.517,
+          "p99_ms": 196.675,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "send_idempotency": {
+          "count": 12,
+          "p50_ms": 105.143,
+          "p95_ms": 229.085,
+          "p99_ms": 269.788,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        },
+        "shopify_dup_webhook": {
+          "count": 24,
+          "p50_ms": 157.115,
+          "p95_ms": 172.89,
+          "p99_ms": 185.575,
+          "errors_5xx": 0,
+          "unexpected_errors": 0,
+          "cross_tenant_leaks": 0
+        }
+      }
+    }
+  }
+}
