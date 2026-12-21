@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, Path as PathP
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, StrictBool, field_validator
+import job_trace
 import model_monitoring
 import observability
 import service
@@ -48,6 +49,7 @@ if origins := merchant_auth.portal_origins():
                        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
                        expose_headers=["X-Total-Count", "X-Next-Cursor"])
 app.add_middleware(observability.ObservabilityMiddleware)
+app.add_middleware(job_trace.TraceMiddleware)
 app.add_exception_handler(psycopg.Error, merchant_auth.database_error)
 app.include_router(merchant_auth.router)
 app.include_router(merchant_integration_routes.router)

@@ -161,6 +161,29 @@ class WhatsAppTests(unittest.TestCase):
         self.assertEqual(self.post("cod2/send").status_code, 409)
 
     @patch("whatsapp_cloud.CloudTransport.request")
+    def test_template_outage_rechecks_consent_and_recovers_once(self, request):
+        self.assertEqual(self.consent().status_code, 200)
+        request.side_effect = [
+            cloud.CloudError("template service unavailable"),
+            cloud.CloudError("template service unavailable"),
+            TEMPLATE,
+            {"messages": [{"id": "wamid.recovered"}]},
+        ]
+        for _ in range(2):
+            self.assertEqual(self.post("cod1/send").status_code, 502)
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["GET", "GET"])
+
+        withdrawn = self.post("cod1/consent", json={"opted_in": False, "evidence_reference": "withdrawn"})
+        self.assertEqual(withdrawn.status_code, 200)
+        self.assertEqual(self.post("cod1/send").status_code, 409)
+        self.assertEqual(request.call_count, 2)
+
+        self.assertEqual(self.consent().status_code, 200)
+        self.assertTrue(self.post("cod1/send").json()["sent"])
+        self.assertTrue(self.post("cod1/send").json()["already_submitted"])
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["GET", "GET", "GET", "POST"])
+
+    @patch("whatsapp_cloud.CloudTransport.request")
     def test_ambiguous_send_does_not_retry_and_status_can_reconcile(self, request):
         self.consent()
         request.side_effect = [TEMPLATE, cloud.CloudError("simulated provider timeout")]

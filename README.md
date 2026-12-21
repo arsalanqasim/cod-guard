@@ -207,6 +207,12 @@ Production readiness endpoints and verification commands are documented in the
 | Dispatch advice | Shadow prepaid offers, courier guidance, address clarification, and next-action recommendations | [DISPATCH_ADVICE.md](docs/DISPATCH_ADVICE.md) |
 | Reputation network | Opt-in, hashed, governed, off by default, never affects dispatch | [NETWORK.md](docs/NETWORK.md) |
 
+## PostgreSQL recovery and merchant setup
+
+[Operational runbook](docs/OPERATIONS_DRILL.md) · [Reproducible drill](scripts/postgres_drill.py) · [Cost calculator](scripts/order_budget.py)
+
+Four synthetic stores replayed 80 API requests into PostgreSQL 17. All 40 unique orders survived a dump and restore, and each restricted tenant saw only its own ten rows. This local TestClient run measured 26.94 requests/s and 191.49 ms p95. Dump, restore and checks took 1.77 s. The runbook covers opt-in API-to-Celery voice traces, a staging checklist and cost assumptions. Mocked WhatsApp tests cover consent withdrawal during an outage and replay after recovery.
+
 ## Status & roadmap
 
 COD-Guard has completed local engineering, observability, concurrency, and

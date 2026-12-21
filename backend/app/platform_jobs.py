@@ -3,6 +3,7 @@ import json
 import os
 from uuid import uuid4
 
+import job_trace
 from jobs import QueueFull
 from platform_data import DataEncryptionError, connection, decrypt, encrypt, seal, unseal
 from records import StateUnavailable, audit, connect, write
@@ -30,6 +31,7 @@ def enqueue_voice(path, tenant_id, order_id, actor, suffix, audio):
             VALUES (?, ?, ?, ?, ?, ?)""", (job_id, tenant_id, order_id, actor, suffix,
                                          seal(audio, tenant_id, job_id, "voice.audio")))
         audit(db, tenant_id, actor, "voice_requested", order_id=order_id, reference=job_id)
+    job_trace.event("voice.enqueued", job_trace.voice_trace(job_id), parent=job_trace.current.get())
     return {"job_id": job_id, "status": "queued"}
 
 

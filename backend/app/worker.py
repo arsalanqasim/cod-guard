@@ -5,6 +5,7 @@ from pathlib import Path
 from celery import Celery
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import job_trace
 import platform_jobs
 import integration_jobs
 import merchant_events
@@ -75,4 +76,11 @@ def purge_expired_auth():
 
 @app.task(name="cod_guard.voice", time_limit=150, soft_time_limit=140)
 def voice(tenant_id, job_id):
-    platform_jobs.run_voice(STATE_PATH, tenant_id, job_id)
+    trace = job_trace.voice_trace(job_id)
+    job_trace.event("voice.started", trace)
+    try:
+        platform_jobs.run_voice(STATE_PATH, tenant_id, job_id)
+    except Exception:
+        job_trace.event("voice.exception", trace)
+        raise
+    job_trace.event("voice.returned", trace)
