@@ -28,6 +28,40 @@ For unclear replies, **Buyer evidence** can show several advisory prompts for po
 
 When [next-action advice](DISPATCH_ADVICE.md) is enabled and requests an address correction, save the change in the source store first. Use **Check a corrected address** to validate the address against the stored city and record a review. This action updates the address finding only. It does not write back to the store or release a hold.
 
+## Structured Pakistani address parsing
+
+`parse_pakistan_address(address, city="")` in [address_quality.py](../backend/app/address_quality.py) extracts normalized delivery fields across English, Roman Urdu, and Urdu script without modifying the existing `classify_address` contract:
+
+- **Fields extracted:** `city`, `area` (canonical Pakistani neighborhood names such as `DHA`, `Gulshan-e-Iqbal`, `Bahria Town`, `Johar Town`, `Model Town`, `Clifton`, `Saddar`, `PECHS`, `North Nazimabad`, `Satellite Town`, `PWD`, `Scheme 33`, `Gulberg`, `Garden Town`, `Wapda Town`, `Cantt`, and Islamabad sectors `F-6`..`G-15`, `I-8`..`I-10`), `sector`, `phase`, `block`, `house`, `flat`, `street`, `landmark`, and `has_map_pin` (Google Maps / `maps.app.goo.gl` / `goo.gl/maps` / `geo:` URLs).
+- **Diagnostics:** `completeness` (`complete`, `partial`, or `incomplete`), `issues` (reusing `classify_address` reason codes), `missing_fields`, and `recommended_action`.
+
+## Time-ordered cohort diagnostics
+
+`cohort_diagnostics(db, tenant, order)` in [storefront_features.py](../backend/app/storefront_features.py) computes strictly time-ordered (`h.placed_at < order_placed_at`), merchant-scoped priors on PostgreSQL using `merchant_feature_history`, `orders` (decrypting private fields via `open_order`), `merchant_shipments`, `outcomes`, and `courier_outcome_evidence`:
+
+- `city_sample` and `city_delivery_rate` (`None` when `city_sample < 5`).
+- `product_sample` and `product_return_rate` (`None` when `product_sample < 5`).
+- `order_value_sample` and `order_value_ratio` against the merchant's prior median order amount (`None` when `order_value_sample < 5`).
+
+Non-PostgreSQL connections (such as local SQLite tests) or orders without a placement timestamp safely return zero counts and `None` rates.
+
+## Profit-aware action comparison
+
+`GET /merchant/orders/{order_id}/profit-advice` in [decision_intelligence.py](../backend/app/decision_intelligence.py) is a read-only advisory endpoint (`Cache-Control: no-store`). It never modifies an order, decision, or store state, and never claims proven savings.
+
+- **Cost defaults:** Uses the tenant's `merchant_cost_profiles` row when present, falling back to `default_cost_profile()` matching schema v5 defaults. All monetary values are integer paisa.
+- **Evidence basis:** Reports `evidence_basis: "learned_model"` only when `assessment["ml_probability"]` is present. Otherwise it uses `evidence_basis: "heuristic_prior"`, deriving a bounded failure prior (`[0.08, 0.75]`) transparently from `rule_score` and explicitly labeling it as non-learned.
+- **Actions compared:** `ship_now`, `whatsapp_verify`, `address_clarify`, `urdu_call`, `request_advance`, and `human_review`, returned sorted by `expected_contribution_paisa` descending alongside `intervention_cost_paisa`, `sample_size`, and modeled assumption notes.
+
+## Statistical courier benchmarks
+
+`GET /merchant/intelligence/couriers` (optional `?city=...`) in [courier_intelligence.py](../backend/app/courier_intelligence.py) aggregates tenant-scoped `courier_outcome_evidence` joined with latest `outcomes` and `orders` (decrypted via `open_order`), returning `Cache-Control: no-store`:
+
+- Groups by normalized `(city_key, courier)` with counts for `shipments`, `delivered`, `returned`, and `refused`.
+- Reports `delivery_rate` together with 95% Wilson score confidence interval bounds (`wilson_low`, `wilson_high`) via `wilson_interval(successes, total, z=1.96)`.
+- Sets `low_sample: true` whenever `shipments < 20` so teams avoid drawing conclusions from small samples.
+- Computes `avg_billed_freight_paisa` and `expected_contribution_paisa` when billed freight is present, sorting by `city` and then `expected_contribution_paisa` descending (or `delivery_rate` descending when freight is missing).
+
 ## Checks
 
-Run `python -m unittest discover -s tests -p test_storefront_features.py` for parser and suggestion fixtures. Use disposable PostgreSQL and Redis as described in the [merchant integration guide](MERCHANT_PLATFORM.md) for history, replay, source correction and redaction tests.
+Run `python -m unittest discover -s tests -p test_storefront_features.py` and `python -m unittest discover -s tests -p test_decision_intelligence.py` for parser, cohort fallback, profit-advice, and courier benchmark tests. Use disposable PostgreSQL and Redis as described in the [merchant integration guide](MERCHANT_PLATFORM.md) for history, replay, source correction and redaction tests.

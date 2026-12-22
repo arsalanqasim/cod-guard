@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, AudioLines, Box, Clock3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { fileUpload, json, request, type Membership, type Order, type VoiceJob } from './api'
+import { fileUpload, json, request, type Membership, type Order, type ProfitAdvice, type VoiceJob } from './api'
 import { Decision, Failure, money, sourceName } from './shared'
 import { BuyerContact, ShipmentTools } from './OrderTools'
 import { BuyerDesk } from './Buyer'
@@ -69,6 +69,7 @@ export function OrderPane({ summary, merchant }: { summary: Order; merchant: Mem
         {available && data.next_action?.action === 'fix_address' &&
           <AddressReview path={path} city={data.city} onChange={refresh} />}
         <RiskEvidence order={data} />
+        <ProfitComparison orderId={data.order_id} tenant={merchant.tenant_id} />
       </section>}
       <section className="detail-section">
         <h3><Clock3 size={17} aria-hidden="true" /> Buyer evidence</h3>
@@ -82,7 +83,7 @@ export function OrderPane({ summary, merchant }: { summary: Order; merchant: Mem
       </section>
       {available && !data.verified && <BuyerContact path={path} tenant={merchant.tenant_id} />}
       {available && <ReviewActions path={path} order={data} tenant={merchant.tenant_id} onChange={refresh} />}
-      <ShipmentTools path={path} tenant={merchant.tenant_id} outcome={data.outcome} />
+      <ShipmentTools path={path} tenant={merchant.tenant_id} outcome={data.outcome} city={data.city} />
       <BuyerDesk key={data.order_id} order={data} />
     </>}
   </article>
@@ -131,6 +132,71 @@ function RiskEvidence({ order }: { order: Order }) {
     </>}
     <ul>{order.reasons?.filter(reason => !coverage || !reason.startsWith('Missing risk features:'))
       .map(reason => <li key={reason}>{reason}</li>)}</ul>
+  </details>
+}
+
+function ProfitComparison({ orderId, tenant }: { orderId: string; tenant: string }) {
+  const [open, setOpen] = useState(false)
+  const advice = useQuery({
+    queryKey: ['merchant-data', tenant, 'profit-advice', orderId],
+    enabled: open,
+    retry: false,
+    queryFn: async ({ signal }) => (await request<ProfitAdvice>(
+      `/merchant/orders/${encodeURIComponent(orderId)}/profit-advice`, { signal },
+    )).data,
+  })
+  const data = advice.data
+  const detail = data?.address_detail
+  const addressParts = detail ? [
+    detail.house && `House ${detail.house}`,
+    detail.street && `St ${detail.street}`,
+    detail.block && `Block ${detail.block}`,
+    detail.sector && `Sector ${detail.sector}`,
+    detail.phase && `Phase ${detail.phase}`,
+    detail.area,
+    detail.city,
+    detail.landmark && `Near ${detail.landmark}`,
+  ].filter(Boolean) : []
+
+  return <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>Profit-aware action comparison</summary>
+    {open && advice.isPending && <p className="muted mt-2" role="status">Loading action comparison…</p>}
+    {open && advice.error && <p className="muted mt-2" role="status">
+      Profit-aware advice is unavailable for this order (cost profile or endpoint data missing).
+    </p>}
+    {data && <div className="mt-2 grid gap-2">
+      <div className="text-sm">
+        <p><strong>Evidence basis:</strong>{' '}
+          {data.evidence_basis === 'learned_model'
+            ? 'Learned model'
+            : 'Heuristic prior (no learned model active)'}</p>
+        <p className="muted">Failure probability {(data.failure_probability * 100).toFixed(1)}% · Sample size {data.sample_size}</p>
+      </div>
+      {data.actions.length > 0 && <div className="overflow-x-auto">
+        <table className="orders text-sm">
+          <thead><tr><th>Action</th><th className="amount">Expected contribution</th><th className="amount">Cost</th></tr></thead>
+          <tbody>{data.actions.map((item) => {
+            const recommended = item.action === data.recommended_action
+            return <tr key={item.action} className={recommended ? 'selected' : undefined}>
+              <td>
+                <strong>{item.label}</strong>
+                {recommended && <> <span className="decision decision-ready">Recommended</span></>}
+                {item.note && <span className="row-subtitle">{item.note}</span>}
+              </td>
+              <td className="amount">{money(item.expected_contribution_paisa / 100)}</td>
+              <td className="amount">{money(item.intervention_cost_paisa / 100)}</td>
+            </tr>
+          })}</tbody>
+        </table>
+      </div>}
+      {detail && <div className="text-sm">
+        <p><strong>Address detail:</strong> {detail.completeness}
+          {detail.has_map_pin != null && ` · ${detail.has_map_pin ? 'Map pin present' : 'No map pin'}`}</p>
+        {addressParts.length > 0 && <p className="muted">{addressParts.join(', ')}</p>}
+        {detail.missing_fields.length > 0 && <p className="muted">Missing: {detail.missing_fields.join(', ')}</p>}
+        {detail.issues.length > 0 && <p className="muted">Issues: {detail.issues.join(', ')}</p>}
+      </div>}
+    </div>}
   </details>
 }
 

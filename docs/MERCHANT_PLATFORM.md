@@ -18,10 +18,7 @@ Merchant accounts configure connections through the portal.
 
 ## Provision the database and application
 
-Schema **v4** adds `merchant_feature_history` (time-ordered storefront inputs),
-`buyer_links`/`buyer_cases`/`buyer_profiles` ([BUYER.md](BUYER.md)), and
-`merchant_recovery` (failed-delivery review tracking). Rerunning the migration
-upgrades existing v1–v3 databases cleanly.
+Schema **v5** builds on v4 (`merchant_feature_history`, `buyer_links`/`buyer_cases`/`buyer_profiles`, `merchant_recovery`) by adding `merchant_cost_profiles` (RLS-isolated per-merchant economics), `failure_category` taxonomy on `merchant_recovery`, structured complaint categories & encrypted seller responses on `buyer_cases`, and extended store-profile/badge fields on `buyer_profiles`. Rerunning the migration upgrades existing v1–v4 databases cleanly.
 
 1. Create a dedicated PostgreSQL database, a migration login with schema
    creation rights, and an ordinary login for the API and workers. Grant the

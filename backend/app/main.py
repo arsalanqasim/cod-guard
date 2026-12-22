@@ -21,7 +21,10 @@ from operators import Operator, order_reader, require_operator, write_operator
 import merchant_auth
 import merchant_couriers
 import buyer_routes
+import courier_intelligence
+import decision_intelligence
 import finance
+import finance_audit
 import merchant_integration_routes
 import merchant_shopify
 import merchant_shopify_privacy
@@ -43,7 +46,7 @@ from social_routes import router as social_router
 from network_routes import router as network_router
 from reply_corrections import CorrectionConflict, export_page, shadow_agreement
 
-app = FastAPI(title="COD-Guard — merchant and buyer services", version="0.4")
+app = FastAPI(title="COD-Guard — merchant and buyer services", version="0.5")
 app.add_middleware(RequestBodyLimit, limit=VOICE_LIMIT_BYTES + 1024 * 1024)
 if origins := merchant_auth.portal_origins():
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
@@ -57,7 +60,10 @@ app.include_router(merchant_auth.router)
 app.include_router(merchant_integration_routes.router)
 app.include_router(merchant_couriers.router)
 app.include_router(buyer_routes.router)
+app.include_router(courier_intelligence.router)
+app.include_router(decision_intelligence.router)
 app.include_router(finance.router)
+app.include_router(finance_audit.router)
 app.include_router(merchant_shopify.router)
 app.include_router(merchant_shopify_privacy.router)
 app.include_router(merchant_woo.router)

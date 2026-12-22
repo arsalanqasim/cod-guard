@@ -18,3 +18,12 @@
 .finance caption, .finance th:first-child { text-align: left; }
 .finance caption { font-weight: 600; }
 .finance td, .finance th { border-bottom: 1px solid var(--line); padding: .4rem; }
+.fin-opportunity { border-inline-start-color: var(--action); }
+.fin-badge { display: inline-block; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ready); margin-bottom: .35rem; }
+.fin-badge-muted { color: var(--action); }
+.fin-courier-row { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) auto; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+.fin-courier-row input { margin-top: 0; }
+.fin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .8rem 0; }
+.fin-notice { color: var(--ready); font-weight: 600; }
+.fin-tier-list { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .7rem; }
+.fin-tier-pill { font-size: .82rem; padding: .2rem .55rem; border: 1px solid var(--line); border-radius: .35rem; color: var(--muted-ink); }

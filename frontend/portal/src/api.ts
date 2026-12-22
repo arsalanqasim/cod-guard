@@ -49,6 +49,56 @@ export type VoiceJob = {
   result?: { text: string; intent: string; warning?: string }
 }
 
+export type ProfitAction = {
+  action: string
+  label: string
+  expected_contribution_paisa: number
+  intervention_cost_paisa: number
+  note: string
+}
+
+export type AddressDetail = {
+  city?: string | null
+  area?: string | null
+  sector?: string | null
+  phase?: string | null
+  block?: string | null
+  house?: string | null
+  street?: string | null
+  landmark?: string | null
+  has_map_pin?: boolean
+  completeness: string
+  issues: string[]
+  missing_fields: string[]
+  recommended_action: string
+}
+
+export type ProfitAdvice = {
+  order_id: string
+  evidence_basis: 'learned_model' | 'heuristic_prior'
+  failure_probability: number
+  recommended_action: string
+  sample_size: number
+  actions: ProfitAction[]
+  address_detail?: AddressDetail | null
+  cohort?: Record<string, number | null> | null
+}
+
+export type CourierStat = {
+  city: string
+  courier: string
+  shipments: number
+  delivered: number
+  returned: number
+  refused: number
+  delivery_rate: number
+  wilson_low: number
+  wilson_high: number
+  avg_billed_freight_paisa: number | null
+  expected_contribution_paisa: number | null
+  low_sample: boolean
+}
+
 export async function request<T>(path: string, init?: RequestInit) {
   const response = await fetch(`/api${path}`, { ...init, credentials: 'same-origin', cache: 'no-store' })
   if (!response.ok) {

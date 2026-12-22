@@ -50,3 +50,60 @@ For each arm the report multiplies contribution per eligible order by 100. The d
 **Per order** compares immediate dispatch against an illustrative intervention. Margin already deducts successful delivery costs. Multiply that margin by delivery probability, subtract failure expense weighted by the unsuccessful shipment probability, then deduct the incremental intervention expense on every eligible order. Under intervention, deliveries and stops are mutually exclusive shares of the entire group. Stops produce zero contribution before intervention expense. The remaining share fails after dispatch. Use actual order-specific costs and plausible probabilities. The form never derives probabilities from the rule score or treats a buyer cancellation as an avoided return.
 
 See [commercial research](MARKET_RESEARCH.md), [operating budget](OPERATING_COST_MODEL.md) and [merchant platform](MERCHANT_PLATFORM.md). Pricing examples are hypotheses. Live billing, rate collection, bank integration, automatic trial allocation and learned intervention recommendations are outside this tool.
+
+## Merchant cost profiles
+
+Store owners can configure store-level unit economics under **Costs & usage** (backed by PostgreSQL table `merchant_cost_profiles`, schema v5). All monetary fields are stored as integer paisa, while the portal displays and accepts PKR values with up to two decimals.
+
+- `GET /merchant/finance/costs` (owner read, `Cache-Control: no-store`): returns the saved cost profile or defaults with `configured: false`.
+- `PUT /merchant/finance/costs` (owner write, `Cache-Control: no-store`): validates bounds, upserts the tenant's profile, and records an audit event `cost_profile_updated`.
+
+| Field | Range | Default |
+|---|---|---|
+| `default_margin_pct` | `0`..`95` | `35.0` |
+| `packaging_paisa` | `0`..`50_000_000` | `5000` (PKR 50) |
+| `outbound_freight_paisa` | `0`..`50_000_000` | `25000` (PKR 250) |
+| `return_freight_paisa` | `0`..`50_000_000` | `10000` (PKR 100) |
+| `cod_fee_bps` | `0`..`1500` (basis points, 100 = 1%) | `200` (2%) |
+| `message_cost_paisa` | `0`..`50_000_000` | `500` (PKR 5) |
+| `call_cost_paisa` | `0`..`50_000_000` | `1500` (PKR 15) |
+| `staff_review_paisa` | `0`..`50_000_000` | `2500` (PKR 25) |
+| `monthly_subscription_paisa` | `0`..`50_000_000` | `300000` (PKR 3,000) |
+| `courier_rates` | optional map of courier name to `{outbound_paisa, return_paisa}` (max 50 couriers) | `{}` |
+
+## 90-day historical loss audit
+
+The **Loss audit** tab lets a store owner upload a standalone UTF-8 CSV (up to 10,000 rows and 2 MiB) to inspect historical failed freight before or outside a live trial. Uploaded files are processed in memory and never retained on disk or in the database.
+
+Endpoint: `POST /merchant/finance/loss-audit` (owner write, multipart field `file`, `Cache-Control: no-store`).
+
+Exact header order:
+
+~~~csv
+order_id,order_date,city,product,courier,amount_pkr,outcome,billed_freight_pkr,address_issue,confirmed_before_ship
+~~~
+
+| Column | Accepted values |
+|---|---|
+| `order_id` | Non-empty order identifier. Every occurrence of a duplicate ID is excluded and listed in `observed.exceptions`. |
+| `order_date` | Optional date string for reference. |
+| `city`, `product`, `courier` | Optional labels (blank defaults to `Unspecified` / `unspecified` when grouped). Courier names are lowercased. |
+| `amount_pkr`, `billed_freight_pkr` | Optional nonnegative PKR with at most two decimal places. |
+| `outcome` | `delivered`, `returned`, `refused`, `cancelled`, or `pending`. |
+| `address_issue`, `confirmed_before_ship` | `0`, `1`, `true`, `false`, `yes`, `no`, or blank (unknown). |
+
+The response separates observed history from modeled gross freight opportunity:
+
+- `observed`: order and outcome counts, `settled_shipments`, `return_rate_pct` (`null` when there are no settled shipments), `total_failed_freight_paisa`, `confirmed_but_returned`, `address_related_failures`, `top_loss_cities` (top 10 by failed freight), `top_loss_products` (top 10 by failed freight), `courier_breakdown` (`courier`, `shipments`, `delivered`, `failed`, `failed_freight_paisa`), and `exceptions` (duplicate IDs and invalid rows).
+- `estimated_opportunity`: `prevention_10pct_paisa`, `prevention_15pct_paisa`, `prevention_20pct_paisa`, plus a note stating this models gross freight opportunity only and does not deduct messaging, software fees, or lost genuine sales.
+- `measured_improvement`: always `null`.
+
+## Operational usage and job queue health
+
+`GET /merchant/ops/usage` (owner read, `Cache-Control: no-store`) reports tenant-scoped PostgreSQL counts and queue status:
+
+- `counts`: `orders`, `verification_attempts`, `voice_jobs`, `buyer_links`, and `buyer_cases`.
+- `integration_jobs`: grouped counts for `queued`, `running`, `done`, and `failed`.
+- `estimated_direct_usage_paisa` and `usage_breakdown`: estimated direct messaging and voice usage calculated from `verification_attempts * message_cost_paisa + voice_jobs * call_cost_paisa` using the tenant's saved cost profile (or defaults).
+- `tiers`: illustrative pricing hypotheses only (`Starter` 150,000 paisa / PKR 1,500, `Growth` 300,000 paisa / PKR 3,000, `Professional` 800,000 paisa / PKR 8,000), explicitly marked `illustrative: true`.
+- `evidence_basis`: `heuristic_prior`.

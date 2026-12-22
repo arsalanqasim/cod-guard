@@ -11,16 +11,19 @@ opt-in Shopify connection lookup.
 
 The platform is organized around three pillars:
 
-- **Protect** — Order risk assessment, WhatsApp/call verification, offline Urdu
-  voice transcription with staff review, address checks, and failed-delivery
-  recovery workflows.
-- **Intelligence** — Time-ordered storefront feature history, explicit missing
-  input reporting, owner-only courier statement reconciliation, trial cohort
-  comparisons, and merchant economics calculators.
-- **Trust** — A buyer-facing desk at `/buyer` for opt-in `myshopify.com`
-  connection lookups and expiring 48-hour private order links where buyers can
-  submit requests, complaints, or private delivery feedback without changing
-  dispatch automatically.
+- **Protect** — Order risk assessment, Pakistani structured address parsing
+  (English, Roman Urdu & Urdu script), WhatsApp/call verification, offline Urdu
+  voice transcription with staff review, and failed-delivery recovery workflows
+  with structured failure categories.
+- **Intelligence** — Time-ordered storefront feature history, cohort diagnostics
+  and missing-input reporting, profit-aware heuristic action comparison,
+  statistical courier benchmarks (Wilson 95% intervals), owner-only courier
+  statement reconciliation, standalone 90-day historical loss audits, persistent
+  cost profiles, operational usage metrics, and trial cohort comparisons.
+- **Trust** — A buyer-facing desk at `/buyer` for opt-in `myshopify.com` and
+  website URL store lookups with transaction-backed report cards, embeddable
+  SVG trust badges, and expiring 48-hour private order links with structured
+  complaint categories and encrypted seller responses.
 
 > **Transparency.** The [public benchmark](docs/BENCHMARK.md) is generated from
 > a hash-locked synthetic test split under a written
@@ -45,7 +48,7 @@ explicitly separated:
 
 | Mode | Purpose | Entry point & docs |
 | --- | --- | --- |
-| **Merchant Platform** (canonical) | Multi-merchant SaaS foundation: FastAPI, PostgreSQL 17 (RLS, schema v4), Redis 8, Celery workers + Beat, React portal & `/buyer` | `python scripts/local_stack.py up` or `start-cod-guard.bat` · [MERCHANT_PLATFORM.md](docs/MERCHANT_PLATFORM.md) |
+| **Merchant Platform** (canonical) | Multi-merchant SaaS foundation: FastAPI, PostgreSQL 17 (RLS, schema v5), Redis 8, Celery workers + Beat, React portal & `/buyer` | `python scripts/local_stack.py up` or `start-cod-guard.bat` · [MERCHANT_PLATFORM.md](docs/MERCHANT_PLATFORM.md) |
 | **Single-Host Pilot** | Operator-provisioned single-tenant SQLite integration pilot | `python scripts/run_host.py --bootstrap` · [HOSTING.md](docs/HOSTING.md) |
 | **Synthetic Exhibition Baseline** | Deterministic 6,000-order benchmark & baseline model v1 | `python scripts/build_demo.py` · [BENCHMARK.md](docs/BENCHMARK.md) |
 | **Offline Presentation** | Self-contained interactive product walkthrough & economics calculator | [`presentation/cod-guard-walkthrough.html`](presentation/cod-guard-walkthrough.html) |
@@ -75,33 +78,45 @@ intake ──► feature coverage ──► rules (+ ML if complete) ──► v
   WooCommerce authorization/webhooks/polling, custom ERP `POST /v1/orders` with
   `Idempotency-Key`, and CSV/Social DM imports. Daraz remains a read-only spike
   until buyer-phone access is verified ([DARAZ_SPIKE.md](docs/DARAZ_SPIKE.md)).
-- **Explainable risk with input coverage.** The order pane separates
-  deterministic **rule points** (`0–100`), **learned ML probability** (skipped
-  whenever required features are missing — standard storefront payloads lack
-  at least one synthetic-only input), and **time-ordered merchant history**
-  (`merchant_feature_history`). See [INTELLIGENCE.md](docs/INTELLIGENCE.md).
+- **Explainable risk, Pakistani address parsing & profit-aware comparison.**
+  The order pane separates deterministic **rule points** (`0–100`), **learned ML
+  probability** (skipped whenever required features are missing — standard
+  storefront payloads lack at least one synthetic-only input), time-ordered
+  merchant history (`merchant_feature_history`), structured Pakistani address
+  fields (area, sector, phase, block, house, street, landmark, map pin), and
+  expected contribution per action (`GET /merchant/orders/{id}/profit-advice`,
+  explicitly tagged `heuristic_prior` vs `learned_model`). See
+  [INTELLIGENCE.md](docs/INTELLIGENCE.md).
 - **Controlled verification & Urdu voice review.** WhatsApp Cloud API utility
   templates and Twilio Urdu keypad calls require provider setup and recorded
   buyer consent. Deterministic rules commit only unambiguous whole-order text
   or button replies; scoped, conditional, or time-bound replies go to staff.
   Offline Whisper transcribes Urdu audio notes, and **merchant voice
   transcripts always require staff review** before any decision changes.
-- **Failed-delivery recovery workflow.** Unsuccessful courier attempts
-  (`POST /v1/courier-attempts`) are recorded separately from refusal labels.
-  Staff track reason, approval, and manual courier handoff without claiming a
-  carrier received an instruction automatically.
-- **Financial truth before savings claims.** Owners can reconcile normalized
-  courier statement CSVs against linked orders, compare externally assigned
+- **Failed-delivery recovery & courier intelligence.** Unsuccessful courier
+  attempts (`POST /v1/courier-attempts`) record structured `failure_category`
+  taxonomy separately from buyer refusal labels. Staff track reason, approval,
+  and manual courier handoff, while `GET /merchant/intelligence/couriers`
+  reports historical delivery rates, Wilson 95% intervals, average freight, and
+  low-sample (`<20`) warnings.
+- **Financial truth before savings claims.** Owners can save persistent cost
+  profiles (`GET/PUT /merchant/finance/costs`), run standalone 90-day
+  historical loss audits (`POST /merchant/finance/loss-audit`), reconcile
+  normalized courier statement CSVs against linked orders, inspect tenant
+  operational usage (`GET /merchant/ops/usage`), compare externally assigned
   trial groups (contribution per 100 eligible orders), and model monthly or
-  per-order economics including software fees and lost genuine sales. Real
-  `seller_savings_pkr` deliberately stays `null` until measured on consenting
-  pilot stores. See [FINANCE.md](docs/FINANCE.md).
-- **Buyer Desk (`/buyer`).** Buyers can check an opted-in `myshopify.com`
-  connection date (neutral result for unknown/unlisted stores) or open an
-  expiring 48-hour private order link to request changes, report complaints or
-  unauthorized orders, or leave private delivery feedback. Public trust scores
-  and public reviews remain planned pending evidence, moderation, and legal
-  review. See [BUYER.md](docs/BUYER.md).
+  per-order economics. Real `seller_savings_pkr` and `measured_improvement`
+  deliberately stay `null` until measured on consenting pilot stores. See
+  [FINANCE.md](docs/FINANCE.md).
+- **Buyer Desk (`/buyer`) & embeddable trust badges.** Buyers can look up an
+  opted-in `myshopify.com` or website URL to see verification level, observation
+  window, corroborated deliveries, resolved/open complaints, and graduated
+  neutral notices (neutral result for unknown/unlisted stores). Participating
+  stores can enable an XSS-safe dynamic badge (`GET /buyer/badge/{shop}.svg`).
+  Expiring 48-hour private order links support structured complaint categories
+  and encrypted seller responses. Arbitrary trust scores, public reviews, and
+  independent business-document verification remain planned pending evidence,
+  moderation, and legal review. See [BUYER.md](docs/BUYER.md).
 - **Shadow seller-specific model training.** COD-Guard records courier
   outcomes, prepares eligible seller-specific training data (with
   staff-corroborated refusals), and evaluates updated risk models in **shadow

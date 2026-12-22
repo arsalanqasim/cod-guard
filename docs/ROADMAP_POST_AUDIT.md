@@ -1,13 +1,20 @@
 # Post-Audit Technical & Product Roadmap
 
 > **Historical Round 11 snapshot.** This document records proposals captured at
-> commit `e35834b`. Since then, the **Merchant Platform** has implemented
-> PostgreSQL 17 with RLS, field encryption and RBAC, Shopify OAuth and optional
-> GraphQL fulfillment holds, owner-only courier statement reconciliation,
-> failed-delivery review workflows, and the Buyer Desk (`/buyer`). Live
-> multi-courier booking, Raast/wallet prepayment execution, Shopify App Store
-> distribution, and live merchant pilot validation remain planned. For the
-> current status of every capability, see [FEATURE_STATUS.md](FEATURE_STATUS.md).
+> commit `e35834b`. Since then, the **Merchant Platform** (schema v5) has
+> implemented PostgreSQL 17 with RLS, field encryption and RBAC, Shopify OAuth
+> and optional GraphQL fulfillment holds, persistent merchant cost profiles,
+> standalone 90-day historical loss audits, courier statement reconciliation,
+> Pakistani structured address parsing, profit-aware heuristic action
+> comparisons, statistical courier benchmarks with Wilson intervals,
+> failed-delivery review workflows with structured `failure_category` taxonomy,
+> and the expanded Buyer Desk (`/buyer` URL/domain lookup, transaction-backed
+> report cards, complaint categories + encrypted seller responses, and
+> embeddable SVG trust badges). Live multi-courier booking, Raast/wallet
+> prepayment execution, learned multi-model training on real intervention data,
+> public trust scores/reviews, Shopify App Store distribution, and live merchant
+> pilot validation remain planned. For the current status of every capability,
+> see [FEATURE_STATUS.md](FEATURE_STATUS.md).
 
 This roadmap records the large architectural, integration, ML, and market-strategy proposals raised during the Round 11 independent audit (`commit e35834b`). All items below are explicitly out of scope for Round 11 code and are tracked here with their supporting evidence, current repository position, and provenance (**Already known** vs. **Newly contributed by audit**).
 

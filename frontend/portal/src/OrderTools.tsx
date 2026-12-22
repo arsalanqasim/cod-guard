@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { json, request } from './api'
-import { Failure } from './shared'
+import { json, request, type CourierStat } from './api'
+import { Failure, money } from './shared'
 
 type Channel = {
   channel: 'whatsapp' | 'calls'; opted_in: boolean
@@ -12,8 +12,25 @@ type Channel = {
 type Verification = { channels: Channel[]; live_enabled: boolean }
 const reasons = { unavailable: 'Buyer unavailable', address: 'Address incomplete', carrier: 'Courier issue',
   damaged: 'Damaged parcel', disputed: 'Disputed attempt', other: 'Other or unknown' }
+const failureCategories = {
+  buyer_refused: 'Buyer refused',
+  incorrect_address: 'Incorrect address',
+  customer_unavailable: 'Customer unavailable',
+  courier_no_attempt: 'Courier no attempt',
+  duplicate_order: 'Duplicate order',
+  product_mismatch: 'Product mismatch',
+  damaged_product: 'Damaged product',
+  seller_cancelled: 'Seller cancelled',
+  unknown_failure: 'Unknown failure',
+}
 const stages = { review: 'Review needed', approved: 'Approved by staff', relayed: 'Relayed to carrier', closed: 'Review closed' }
-type Recovery = { revision: number; action: keyof typeof stages; reason: keyof typeof reasons }
+type Recovery = {
+  revision: number
+  action: keyof typeof stages
+  reason: keyof typeof reasons
+  failure_category?: keyof typeof failureCategories
+}
+type CourierBenchmarksResponse = CourierStat[] | { couriers?: CourierStat[]; stats?: CourierStat[]; items?: CourierStat[] }
 type Shipment = { courier: string; tracking: string; order_day: string | null; terminal: string | null; evidence_reference: string | null }
 
 const statusLabels: Record<string, string> = {
@@ -77,7 +94,9 @@ function ContactChannel({ path, config, live, onChange }: {
   </div>
 }
 
-export function ShipmentTools({ path, tenant, outcome }: { path: string; tenant: string; outcome?: string | null }) {
+export function ShipmentTools({ path, tenant, outcome, city }: {
+  path: string; tenant: string; outcome?: string | null; city?: string
+}) {
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
   const key = ['merchant-data', tenant, 'shipment', path]
@@ -89,8 +108,15 @@ export function ShipmentTools({ path, tenant, outcome }: { path: string; tenant:
   const shipment = query.data?.shipment
   const step = query.data?.recovery
   const record = useMutation({
-    mutationFn: ({ action, reason = step?.reason }: { action: keyof typeof stages; reason?: string }) =>
-      request(`/merchant${path}/recovery`, json('POST', { action, reason, revision: step?.revision ?? 0 })),
+    mutationFn: ({ action, reason = step?.reason, failureCategory }: {
+      action: keyof typeof stages; reason?: string; failureCategory?: string
+    }) => {
+      const payload: { action: string; reason?: string; revision: number; failure_category?: string } = {
+        action, reason, revision: step?.revision ?? 0,
+      }
+      if (failureCategory) payload.failure_category = failureCategory
+      return request(`/merchant${path}/recovery`, json('POST', payload))
+    },
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   })
   const save = useMutation({
@@ -116,13 +142,24 @@ export function ShipmentTools({ path, tenant, outcome }: { path: string; tenant:
     {shipment && <dl className="conflict-status"><div><dt>Courier</dt><dd>{shipment.courier}</dd></div>
       <div><dt>Tracking number</dt><dd>{shipment.tracking}</dd></div>
       {shipment.terminal && <div><dt>Courier outcome</dt><dd>{shipment.terminal}</dd></div>}</dl>}
-    {step && <p>Attempt · {reasons[step.reason]} · {stages[step.action]}</p>}
+    {step && <p>Attempt · {reasons[step.reason]}
+      {step.failure_category ? ` · ${failureCategories[step.failure_category] ?? step.failure_category}` : ''}
+      {' '}· {stages[step.action]}</p>}
     {shipment && !shipment.terminal && !outcome && <details>
       <summary>Failed delivery review</summary>
       {(!step || step.action === 'closed' || step.action === 'relayed') &&
-        <form className="desk-actions" onSubmit={e => submit(e, form => record.mutate({ action: 'review', reason: String(form.get('reason')) }))}>
+        <form className="desk-actions" onSubmit={e => submit(e, form => record.mutate({
+          action: 'review',
+          reason: String(form.get('reason')),
+          failureCategory: String(form.get('failure_category') ?? '') || undefined,
+        }))}>
           <select aria-label="Attempt reason" name="reason">{Object.entries(reasons).map(([reason, label]) =>
             <option key={reason} value={reason}>{label}</option>)}</select>
+          <select aria-label="Failure category" name="failure_category" defaultValue="">
+            <option value="">Category: auto from reason</option>
+            {Object.entries(failureCategories).map(([category, label]) =>
+              <option key={category} value={category}>{label}</option>)}
+          </select>
           <Button size="sm" disabled={record.isPending}>Log failed attempt</Button>
         </form>}
       {step && step.action !== 'closed' && <>
@@ -158,5 +195,57 @@ export function ShipmentTools({ path, tenant, outcome }: { path: string; tenant:
           {shipment.evidence_reference ? 'Withdraw evidence' : 'Confirm refusal evidence'}
         </Button>
       </form>}
+    <CourierBenchmarks tenant={tenant} city={city} />
+  </details>
+}
+
+function CourierBenchmarks({ tenant, city }: { tenant: string; city?: string }) {
+  const [open, setOpen] = useState(false)
+  const trimmedCity = city?.trim() ?? ''
+  const queryPath = trimmedCity
+    ? `/merchant/intelligence/couriers?city=${encodeURIComponent(trimmedCity)}`
+    : '/merchant/intelligence/couriers'
+  const query = useQuery({
+    queryKey: ['merchant-data', tenant, 'courier-benchmarks', trimmedCity],
+    enabled: open,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const payload = (await request<CourierBenchmarksResponse>(queryPath, { signal })).data
+      return Array.isArray(payload) ? payload : (payload.couriers ?? payload.stats ?? payload.items ?? [])
+    },
+  })
+  const rows = query.data ?? []
+
+  return <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>Courier benchmarks{trimmedCity ? ` (${trimmedCity})` : ''}</summary>
+    {open && query.isPending && <p className="muted mt-2" role="status">Loading courier benchmarks…</p>}
+    {open && query.error && <p className="muted mt-2" role="status">Courier benchmarks unavailable.</p>}
+    {open && query.isSuccess && rows.length === 0 && (
+      <p className="muted mt-2">No historical courier benchmarks recorded yet.</p>
+    )}
+    {rows.length > 0 && <div className="mt-2 overflow-x-auto">
+      <table className="orders text-sm">
+        <thead><tr>
+          <th>Courier</th>
+          <th className="amount">Delivery rate</th>
+          <th className="amount">Wilson 95%</th>
+          <th className="amount">Avg freight</th>
+          <th className="amount">Samples</th>
+        </tr></thead>
+        <tbody>{rows.map((row) => {
+          const lowSample = row.low_sample || row.shipments < 20
+          return <tr key={`${row.city}-${row.courier}`}>
+            <td>
+              <strong>{row.courier.toUpperCase()}</strong>
+              <span className="row-subtitle">{row.city}{lowSample ? ' · Low sample (<20)' : ''}</span>
+            </td>
+            <td className="amount">{(row.delivery_rate * 100).toFixed(1)}%</td>
+            <td className="amount">{(row.wilson_low * 100).toFixed(0)}–{(row.wilson_high * 100).toFixed(0)}%</td>
+            <td className="amount">{row.avg_billed_freight_paisa != null ? money(row.avg_billed_freight_paisa / 100) : '—'}</td>
+            <td className="amount">{row.shipments}</td>
+          </tr>
+        })}</tbody>
+      </table>
+    </div>}
   </details>
 }

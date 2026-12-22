@@ -64,7 +64,7 @@ class MerchantPlatformTests(unittest.TestCase):
         with psycopg.connect(cls.admin_dsn) as db:
             migrate(db, cls.runtime)
             migrate(db, cls.runtime)
-            assert db.execute("SELECT version FROM cod_guard.schema_version").fetchone() == (4,)
+            assert db.execute("SELECT version FROM cod_guard.schema_version").fetchone() == (5,)
             assert db.execute("SELECT name FROM cod_guard.merchant_accounts WHERE id='upgrade-fixture'").fetchone() == (
                 "Existing merchant",)
 
@@ -687,3 +687,114 @@ class MerchantPlatformTests(unittest.TestCase):
                     self.assertLess(time.monotonic(), deadline, states)
                     time.sleep(0.1)
                 self.assertEqual([s["result"]["intent"] for s in states], ["CONFIRM"] * 4)
+
+    def test_v5_finance_intelligence_recovery_and_buyer_trust(self):
+        """End-to-end PG v5 checks across costs, loss audit, usage, profit advice, couriers, taxonomy & badges."""
+        owner, other, buyer = self.client(), self.client(), self.client()
+        self.signin(owner, "v5-owner@example.test", name="V5 Store")
+        self.signin(other, "v5-other@example.test", name="Other V5 Store")
+        self.assertEqual(self.upload(owner).status_code, 201)
+
+        # Cost profile RLS isolation
+        default_costs = owner.get("/merchant/finance/costs")
+        self.assertEqual(default_costs.status_code, 200, default_costs.text)
+        self.assertFalse(default_costs.json()["configured"])
+        payload = {
+            "default_margin_pct": 42.5,
+            "packaging_paisa": 4000,
+            "outbound_freight_paisa": 22000,
+            "return_freight_paisa": 12000,
+            "cod_fee_bps": 150,
+            "message_cost_paisa": 600,
+            "call_cost_paisa": 1800,
+            "staff_review_paisa": 2000,
+            "monthly_subscription_paisa": 300000,
+            "courier_rates": {"tcs": {"outbound_paisa": 21000, "return_paisa": 10000}},
+        }
+        saved = owner.put("/merchant/finance/costs", json=payload)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertTrue(saved.json()["configured"])
+        self.assertEqual(saved.json()["default_margin_pct"], 42.5)
+        self.assertFalse(other.get("/merchant/finance/costs").json()["configured"])
+
+        # Loss audit & usage
+        audit_csv = (
+            "order_id,order_date,city,product,courier,amount_pkr,outcome,billed_freight_pkr,address_issue,confirmed_before_ship\n"
+            "L1,2026-10-01,Lahore,Shirt,tcs,2000,delivered,220,0,1\n"
+            "L2,2026-10-02,Lahore,Shirt,tcs,2000,returned,340,1,1\n"
+        )
+        audit_res = owner.post("/merchant/finance/loss-audit",
+                               files={"file": ("loss.csv", audit_csv.encode(), "text/csv")})
+        self.assertEqual(audit_res.status_code, 200, audit_res.text)
+        self.assertEqual(audit_res.json()["observed"]["total_failed_freight_paisa"], 34000)
+        self.assertEqual(audit_res.json()["observed"]["confirmed_but_returned"], 1)
+        self.assertIsNone(audit_res.json()["measured_improvement"])
+        usage = owner.get("/merchant/ops/usage")
+        self.assertEqual(usage.status_code, 200, usage.text)
+        self.assertEqual(usage.json()["counts"]["orders"], 1)
+
+        # Profit advice & courier intelligence
+        advice = owner.get("/merchant/orders/shared/profit-advice")
+        self.assertEqual(advice.status_code, 200, advice.text)
+        self.assertEqual(advice.json()["evidence_basis"], "heuristic_prior")
+        self.assertGreaterEqual(len(advice.json()["actions"]), 4)
+        self.assertEqual(other.get("/merchant/orders/shared/profit-advice").status_code, 404)
+        couriers = owner.get("/merchant/intelligence/couriers?city=Lahore")
+        self.assertEqual(couriers.status_code, 200, couriers.text)
+        self.assertIn("couriers", couriers.json())
+
+        # Recovery failure_category taxonomy
+        self.assertEqual(owner.post("/orders/shared/verify", json={"text": "yes"}).status_code, 200)
+        self.assertEqual(owner.put("/merchant/orders/shared/shipment",
+                                   json={"courier": "tcs", "tracking": "V5TRK1", "order_day": "2026-10-05"}).status_code, 200)
+        ch, _ = self.machine_headers(owner, "courier:write")
+        rec = owner.post("/v1/courier-attempts", headers=ch,
+                         json={"courier": "tcs", "tracking": "V5TRK1", "event_id": "v5-att-1",
+                               "reason": "carrier", "failure_category": "courier_no_attempt"})
+        self.assertEqual(rec.status_code, 200, rec.text)
+        ship = owner.get("/merchant/orders/shared/shipment").json()
+        self.assertEqual(ship["recovery"]["failure_category"], "courier_no_attempt")
+
+        # Complaint category + encrypted seller response
+        token = owner.post("/merchant/orders/shared/buyer-link").json()["token"]
+        cid = buyer.post("/buyer/request", json={"token": token, "kind": "complaint",
+                                                 "category": "incorrect_product", "note": "Wrong size"}).json()["id"]
+        self.assertEqual(owner.put(f"/merchant/buyer-cases/{cid}",
+                                   json={"status": "handled", "response": "Replacement sent"}).status_code, 200)
+        case_row = buyer.post("/buyer/order", json={"token": token}).json()["cases"][0]
+        self.assertEqual(case_row["category"], "incorrect_product")
+        self.assertEqual(case_row["seller_response"], "Replacement sent")
+
+        # Extended buyer store profile, website URL lookup & SVG badge
+        shop = "v5-store.myshopify.com"
+        app_secret = "v5-fixture-shopify-client-secret"
+        with patch.dict(os.environ, COD_GUARD_SHOPIFY_CLIENT_ID="synthetic", COD_GUARD_SHOPIFY_CLIENT_SECRET=app_secret), \
+                patch.object(merchant_shopify, "_token", return_value={"access_token": "synthetic",
+                             "refresh_token": "synthetic", "expires_at": int(time.time()) + 3600}):
+            prepare = owner.post("/merchant/shopify/authorize", json={"shop": shop, "protected_fields": True})
+            self.assertEqual(prepare.status_code, 200, prepare.text)
+            params = {"shop": shop, "code": "synthetic", "state": prepare.json()["installation_code"],
+                      "timestamp": int(time.time())}
+            params["hmac"] = hmac.digest(app_secret.encode(), urlencode(sorted(params.items())).encode(), "sha256").hex()
+            self.assertEqual(owner.get("/providers/shopify/oauth", params=params, follow_redirects=False).status_code, 303)
+        pub = owner.put("/merchant/buyer-profiles", json={
+            "shop": shop, "publish": True, "display_name": "V5 Brand",
+            "website_url": "https://v5brand.example.pk",
+            "return_policy_url": "https://v5brand.example.pk/returns",
+            "support_contact": "support@v5brand.example.pk",
+            "badge_enabled": True,
+        })
+        self.assertEqual(pub.status_code, 200, pub.text)
+        lookup = buyer.post("/buyer/store", json={"query": "https://v5brand.example.pk/shop"})
+        self.assertEqual(lookup.status_code, 200, lookup.text)
+        body = lookup.json()
+        self.assertEqual(body["shop"], shop)
+        self.assertEqual(body["display_name"], "V5 Brand")
+        self.assertEqual(body["resolved_complaints"], 1)
+        self.assertEqual(body["open_complaints"], 0)
+        self.assertIn("graduated_notices", body)
+        badge = buyer.get(f"/buyer/badge/{shop}.svg")
+        self.assertEqual(badge.status_code, 200, badge.text)
+        self.assertIn("image/svg+xml", badge.headers["content-type"])
+        self.assertIn("V5 Brand", badge.text)
+        self.assertEqual(buyer.get("/buyer/badge/unknown-shop.myshopify.com.svg").status_code, 404)

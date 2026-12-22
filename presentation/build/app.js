@@ -45,9 +45,9 @@ const features={
  packing:['Packing','A packer sees approved, conflict-free orders with products and quantities. Buyer contact and verification stay with operations.','packing'],
  conflicts:['Store conflicts','If the storefront cancels an order after a dispatch decision, operations opens Store conflicts and reconciles the source before packing.','conflicts'],
  voice:['Urdu voice','Upload a buyer’s voice note for offline transcription on the Celery voice worker. Merchant transcripts always stay in staff review before updating any decision.','voice'],
- finance:['Finance','Store owners reconcile courier statement CSVs (integer paisa accounting), compare externally assigned trial groups, and model monthly or per-order economics without claiming proven savings.','queue'],
- buyer:['Buyer desk','At /buyer, customers check opted-in Shopify connection dates or use expiring 48-hour private order links to request changes, report complaints, or leave private delivery feedback.','contact'],
- recovery:['Delivery recovery','Failed courier attempts open a review workflow separate from refusal labels. Staff record reason, approval, and manual courier handoff independently.','tracking'],
+ finance:['Finance & loss audit','Store owners manage cost profiles, run 90-day historical loss audits, reconcile courier statements, inspect operational usage, compare trial groups, and model monthly or per-order economics.','queue'],
+ buyer:['Buyer desk & badges','At /buyer, customers check opted-in Shopify or website URLs for transaction-backed report cards, view dynamic trust badges, or use 48-hour private order links with complaint categories and seller responses.','contact'],
+ recovery:['Recovery & couriers','Failed courier attempts record structured failure categories separate from buyer refusals, track approval and manual courier handoff, and surface Wilson 95% courier benchmarks.','tracking'],
  team:['Staff roles','The owner invites operations staff or packers by email. Operations reviews buyer evidence. Packers work from their approved queue.','team'],
  import:['CSV import','Import a file containing order ID, customer name, product and phone. Review any row-level errors before retrying.','import']
 };
@@ -101,11 +101,11 @@ function courierStep(s){
 function evidencePanel(){
  currentPhoto='';
  const rows=[
-  ['Merchant portal, RLS & roles','Implemented'],['Shopify & WooCommerce OAuth / holds','Provider setup'],
+  ['Merchant portal, RLS & cost profiles','Implemented'],['Shopify & WooCommerce OAuth / holds','Provider setup'],
   ['WhatsApp Cloud & Twilio keypad calls','Provider setup'],['Urdu Whisper voice transcription','Staff review'],
-  ['Feature history & coverage diagnostics','Implemented'],['Courier statement reconciliation','Implemented'],
-  ['Failed-delivery review workflow','Implemented'],['Buyer desk (/buyer) & private links','Implemented'],
-  ['Seller-specific model training','Shadow mode'],['Daraz live sync & App Store listing','Pending'],
+  ['Address parser, cohorts & profit advice','Heuristic prior'],['Loss audit & statement reconciliation','Implemented'],
+  ['Recovery taxonomy & courier benchmarks','Implemented'],['Buyer desk, report cards & SVG badge','Implemented'],
+  ['Seller-specific model training','Shadow mode'],['Live courier booking & Raast links','Planned'],
   ['Public trust scores & real savings','Planned']
  ];
  return {

@@ -42,6 +42,29 @@ class TCSSettings(BaseModel):
 
 
 Reason = Literal["unavailable", "address", "carrier", "damaged", "disputed", "other"]
+FailureCategory = Literal[
+    "buyer_refused",
+    "incorrect_address",
+    "customer_unavailable",
+    "courier_no_attempt",
+    "duplicate_order",
+    "product_mismatch",
+    "damaged_product",
+    "seller_cancelled",
+    "unknown_failure",
+]
+
+_REASON_TO_CATEGORY = {
+    "address": "incorrect_address",
+    "unavailable": "customer_unavailable",
+    "carrier": "courier_no_attempt",
+    "damaged": "damaged_product",
+}
+
+
+def default_failure_category(reason: str) -> str:
+    """Map legacy attempt reasons to taxonomy categories without inferring buyer refusal."""
+    return _REASON_TO_CATEGORY.get(reason, "unknown_failure")
 
 
 class FailedAttempt(BaseModel):
@@ -49,16 +72,18 @@ class FailedAttempt(BaseModel):
     tracking: str = Field(pattern=r"^[A-Za-z0-9-]{3,48}$")
     event_id: str = Field(pattern=r"^[A-Za-z0-9_.:-]{3,128}$")
     reason: Reason
+    failure_category: FailureCategory | None = None
 
 
 class RecoveryStep(BaseModel):
     revision: int = Field(ge=0, strict=True)
     action: Literal["review", "approved", "relayed", "closed"]
     reason: Reason
+    failure_category: FailureCategory | None = None
 
 
 def _latest(db, tenant, order_id):
-    return db.execute("""SELECT revision,reason,action,created_at FROM merchant_recovery
+    return db.execute("""SELECT revision,reason,action,failure_category,created_at FROM merchant_recovery
         WHERE tenant_id=? AND order_id=? ORDER BY revision DESC LIMIT 1""", (tenant, order_id)).fetchone()
 
 
@@ -79,8 +104,11 @@ def _advance(db, operator, order_id, step, event_id=None):
             assessment["decision"] != "SHIP" or assessment["needs_review"]):
         raise HTTPException(409, "Resolve the dispatch decision before requesting another attempt")
     revision = step.revision + 1
-    db.execute("""INSERT INTO merchant_recovery(tenant_id,order_id,revision,event_id,reason,action)
-        VALUES(?,?,?,?,?,?)""", (tenant, order_id, revision, event_id, step.reason, step.action))
+    category = step.failure_category or (
+        last["failure_category"] if last and step.action != "review" else default_failure_category(step.reason)
+    )
+    db.execute("""INSERT INTO merchant_recovery(tenant_id,order_id,revision,event_id,reason,action,failure_category)
+        VALUES(?,?,?,?,?,?,?)""", (tenant, order_id, revision, event_id, step.reason, step.action, category))
     audit(db, tenant, operator.actor, "delivery_" + step.action, order_id=order_id, reference=step.reason)
     return {"revision": revision, "action": step.action}
 
@@ -95,17 +123,19 @@ def failed_attempt(body: FailedAttempt, operator: Operator = Depends(machine("co
         if not row:
             raise HTTPException(404, "Shipment not linked")
         order_id = row["order_id"]
-        old = db.execute("""SELECT revision,reason FROM merchant_recovery
+        old = db.execute("""SELECT revision,reason,failure_category FROM merchant_recovery
             WHERE tenant_id=? AND order_id=? AND event_id=?""", (tenant, order_id, body.event_id)).fetchone()
         if old:
-            if old["reason"] != body.reason:
+            if old["reason"] != body.reason or (
+                    body.failure_category is not None and old["failure_category"] != body.failure_category):
                 raise HTTPException(409, "Conflicting attempt reference")
             return {"revision": old["revision"], "action": "review"}
         if row["terminal"]:
             raise HTTPException(409, "Shipment already settled")
         last = _latest(db, tenant, order_id)
         return _advance(db, operator, order_id, RecoveryStep(
-            revision=last["revision"] if last else 0, action="review", reason=body.reason), body.event_id)
+            revision=last["revision"] if last else 0, action="review", reason=body.reason,
+            failure_category=body.failure_category), body.event_id)
 
 
 @router.post("/merchant/orders/{order_id}/recovery")

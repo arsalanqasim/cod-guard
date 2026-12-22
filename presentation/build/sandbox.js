@@ -22,7 +22,8 @@
  }));
  const orders=new Map(rows.map(o=>[o.order_id,o]));
  const connections=[{id:'demo-shop',kind:'shopify',name:'Indus Supply',active:true,options:{},setup:{status:'done'}}];
- const buyerProfiles=[{shop:'indus-supply-demo.myshopify.com',published_at:null}];
+ const buyerProfiles=[{shop:'indus-supply-demo.myshopify.com',published_at:null,display_name:'Indus Supply',website_url:'https://indussupply.example.pk',return_policy_url:'',support_contact:'support@indussupply.example.pk',verification_level:'store_verified',badge_enabled:false}];
+ const costProfile={default_margin_pct:35,packaging_paisa:5000,outbound_freight_paisa:25000,return_freight_paisa:10000,cod_fee_bps:200,message_cost_paisa:500,call_cost_paisa:1500,staff_review_paisa:2500,monthly_subscription_paisa:300000,courier_rates:{},configured:false,updated_at:null};
  const shipments=new Map(), permissions=new Map(), attempts=new Map(), recoveries=new Map();
  const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json',...headers}});
  const demoOnly=()=>json({detail:'This action needs an external provider or server. Use the guided tour to try its synthetic example.'},409);
@@ -40,11 +41,24 @@
   if(p==='/api/merchant/buyer-profiles'&&method==='GET')return json(buyerProfiles);
   if(p==='/api/merchant/buyer-profiles'&&method==='PUT'){
    const found=buyerProfiles.find(s=>s.shop===body.shop);
-   if(found)found.published_at=body.publish?new Date().toISOString():null;
+   if(found){
+    found.published_at=body.publish?new Date().toISOString():null;
+    for(const k of ['display_name','website_url','return_policy_url','support_contact','badge_enabled'])if(k in body)found[k]=body[k];
+   }
    return json({published:!!body.publish});
   }
+  if(p==='/api/merchant/finance/costs'){
+   if(method==='PUT'){Object.assign(costProfile,body,{configured:true,updated_at:new Date().toISOString()})}
+   return json(costProfile);
+  }
+  if(p==='/api/merchant/ops/usage'&&method==='GET'){
+   return json({counts:{orders:rows.length,verification_attempts:0,voice_jobs:0,buyer_links:0,buyer_cases:0},integration_jobs:{queued:0,running:0,done:0,failed:0},estimated_direct_usage_paisa:0,usage_breakdown:{verification_messages_paisa:0,voice_jobs_paisa:0,unit_message_cost_paisa:500,unit_call_cost_paisa:1500,configured_profile:false},tiers:{configured_monthly_subscription_paisa:300000,illustrative:true,plans:[{name:'Starter',monthly_fee_paisa:150000,illustrative:true},{name:'Growth',monthly_fee_paisa:300000,illustrative:true},{name:'Professional',monthly_fee_paisa:800000,illustrative:true}],note:'Demo preview only.'},evidence_basis:'heuristic_prior',note:'Simulated workspace counts.'});
+  }
+  if(p==='/api/merchant/intelligence/couriers'&&method==='GET'){
+   return json({city:u.searchParams.get('city'),couriers:[{city:'lahore',courier:'tcs',shipments:12,delivered:10,returned:2,refused:0,delivery_rate:0.8333,wilson_low:0.552,wilson_high:0.953,avg_billed_freight_paisa:24000,expected_contribution_paisa:54000,low_sample:true}]});
+  }
   if(method==='GET'&&['/api/merchant/api-keys','/api/merchant/webhook-deliveries','/api/merchant/shopify/privacy'].includes(p))return json([]);
-  if(p==='/api/merchant/finance/reconcile'&&method==='POST')return demoOnly();
+  if((p==='/api/merchant/finance/reconcile'||p==='/api/merchant/finance/loss-audit')&&method==='POST')return demoOnly();
   const parts=p.split('/'),index=parts.indexOf('orders'),order=orders.get(parts[index+1]);
   if(index<0||!order)return demoOnly();
   const action=parts[index+2],channel=parts[index+3],key=order.order_id+':'+channel;
@@ -74,8 +88,11 @@
   }
   if(action==='recovery'&&method==='POST'){
    const prev=recoveries.get(order.order_id);
-   const next={revision:(prev?prev.revision:0)+1,reason:body.reason,action:body.action};
+   const next={revision:(prev?prev.revision:0)+1,reason:body.reason,failure_category:body.failure_category||'unknown_failure',action:body.action};
    recoveries.set(order.order_id,next);return json({revision:next.revision,action:next.action});
+  }
+  if(action==='profit-advice'&&method==='GET'){
+   return json({order_id:order.order_id,evidence_basis:'heuristic_prior',failure_probability:0.35,recommended_action:'address_clarify',sample_size:0,actions:[{action:'address_clarify',label:'Clarify address',expected_contribution_paisa:128000,intervention_cost_paisa:500,note:'Heuristic preview.'},{action:'whatsapp_verify',label:'Verify on WhatsApp',expected_contribution_paisa:121000,intervention_cost_paisa:500,note:'Heuristic preview.'},{action:'ship_now',label:'Ship now',expected_contribution_paisa:114000,intervention_cost_paisa:0,note:'Heuristic preview.'}],address_detail:{city:order.city,area:null,completeness:'incomplete',issues:['too_short'],missing_fields:['house','street','landmark'],recommended_action:'Request house/street and landmark.'},cohort:{city_sample:0,city_delivery_rate:null,product_sample:0,product_return_rate:null,order_value_sample:0,order_value_ratio:null}});
   }
   if(action==='outcome'&&method==='POST'){order.outcome=body.outcome;const shipment=shipments.get(order.order_id);if(shipment)shipment.terminal=body.outcome;return json({})}
   if(action==='refusal-evidence'&&shipments.has(order.order_id)){shipments.get(order.order_id).evidence_reference=body.confirmed?body.reference:null;return json({})}

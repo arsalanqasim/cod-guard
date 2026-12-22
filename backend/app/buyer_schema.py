@@ -19,3 +19,17 @@ SCHEMA = (
         PRIMARY KEY(tenant_id,shop), FOREIGN KEY(tenant_id,shop)
         REFERENCES merchant_connectors(tenant_id,id) ON DELETE CASCADE)""",
 )
+
+V5_SCHEMA = (
+    "ALTER TABLE buyer_cases ADD COLUMN category TEXT NOT NULL DEFAULT 'other'",
+    "ALTER TABLE buyer_cases ADD COLUMN seller_response TEXT",
+    "ALTER TABLE buyer_cases ADD COLUMN responded_at TIMESTAMPTZ",
+    "ALTER TABLE buyer_profiles ADD COLUMN display_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE buyer_profiles ADD COLUMN website_url TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE buyer_profiles ADD COLUMN return_policy_url TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE buyer_profiles ADD COLUMN support_contact TEXT NOT NULL DEFAULT ''",
+    """ALTER TABLE buyer_profiles ADD COLUMN verification_level TEXT NOT NULL DEFAULT 'store_verified'
+        CHECK (verification_level IN ('unverified','store_verified','business_reviewed'))""",
+    "ALTER TABLE buyer_profiles ADD COLUMN badge_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+    "CREATE INDEX buyer_profiles_website ON buyer_profiles (website_url) WHERE website_url <> ''",
+)

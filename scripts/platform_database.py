@@ -16,7 +16,7 @@ from merchant_auth import _private_lookup
 from platform_data import TenantConnection, encrypt
 
 
-_VERSION = 4
+_VERSION = 5
 _SOURCE_VERSION = 13
 _SERIAL_TABLES = ("audit_events", "messages", "reply_corrections")
 _SCOPED_TABLES = {
@@ -216,6 +216,26 @@ def migrate(db, runtime_role):
             ON DELETE CASCADE)""")
         for table in (*buyer_schema.SCOPED, "merchant_feature_history", "merchant_recovery"):
             _tenant_policy(db, table, f"tenant_id = {current_tenant}")
+    if previous < 5 <= _VERSION:
+        import buyer_schema
+        db.execute("SET LOCAL search_path TO cod_guard, pg_catalog")
+        for statement in buyer_schema.V5_SCHEMA:
+            db.execute(statement)
+        db.execute("""CREATE TABLE merchant_cost_profiles (
+            tenant_id TEXT PRIMARY KEY REFERENCES merchant_accounts(id),
+            default_margin_pct DOUBLE PRECISION NOT NULL DEFAULT 35.0,
+            packaging_paisa INTEGER NOT NULL DEFAULT 5000,
+            outbound_freight_paisa INTEGER NOT NULL DEFAULT 25000,
+            return_freight_paisa INTEGER NOT NULL DEFAULT 10000,
+            cod_fee_bps INTEGER NOT NULL DEFAULT 200,
+            message_cost_paisa INTEGER NOT NULL DEFAULT 500,
+            call_cost_paisa INTEGER NOT NULL DEFAULT 1500,
+            staff_review_paisa INTEGER NOT NULL DEFAULT 2500,
+            monthly_subscription_paisa INTEGER NOT NULL DEFAULT 300000,
+            courier_rates_json TEXT NOT NULL DEFAULT '{}',
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        db.execute("ALTER TABLE merchant_recovery ADD COLUMN failure_category TEXT NOT NULL DEFAULT 'unknown_failure'")
+        _tenant_policy(db, "merchant_cost_profiles", f"tenant_id = {current_tenant}")
     if previous < _VERSION:
         db.execute("UPDATE cod_guard.schema_version SET version = %s", (_VERSION,))
     db.execute(sql.SQL("GRANT USAGE ON SCHEMA cod_guard TO {}").format(role))
