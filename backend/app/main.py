@@ -25,6 +25,7 @@ import courier_intelligence
 import decision_intelligence
 import finance
 import finance_audit
+import merchant_agent
 import merchant_integration_routes
 import merchant_shopify
 import merchant_shopify_privacy
@@ -64,6 +65,7 @@ app.include_router(courier_intelligence.router)
 app.include_router(decision_intelligence.router)
 app.include_router(finance.router)
 app.include_router(finance_audit.router)
+app.include_router(merchant_agent.router)
 app.include_router(merchant_shopify.router)
 app.include_router(merchant_shopify_privacy.router)
 app.include_router(merchant_woo.router)

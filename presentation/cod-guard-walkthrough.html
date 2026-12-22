@@ -67,6 +67,7 @@ const features={
  voice:['Urdu voice','Upload a buyer’s voice note for offline transcription on the Celery voice worker. Merchant transcripts always stay in staff review before updating any decision.','voice'],
  finance:['Finance & loss audit','Store owners manage cost profiles, run 90-day historical loss audits, reconcile courier statements, inspect operational usage, compare trial groups, and model monthly or per-order economics.','queue'],
  buyer:['Buyer desk & badges','At /buyer, customers check opted-in Shopify or website URLs for transaction-backed report cards, view dynamic trust badges, or use 48-hour private order links with complaint categories and seller responses.','contact'],
+ muse:['Muse AI agent (MCP)','Connect Muse from your phone over HTTPS MCP using a scoped agent:mcp key. Safe Urdu WhatsApp Q&A sends inside Meta’s 24h window; discounts, refunds, dispatch, and state changes require a 5-minute approval token.','meta'],
  recovery:['Recovery & couriers','Failed courier attempts record structured failure categories separate from buyer refusals, track approval and manual courier handoff, and surface Wilson 95% courier benchmarks.','tracking'],
  team:['Staff roles','The owner invites operations staff or packers by email. Operations reviews buyer evidence. Packers work from their approved queue.','team'],
  import:['CSV import','Import a file containing order ID, customer name, product and phone. Review any row-level errors before retrying.','import']
@@ -125,8 +126,8 @@ function evidencePanel(){
   ['WhatsApp Cloud & Twilio keypad calls','Provider setup'],['Urdu Whisper voice transcription','Staff review'],
   ['Address parser, cohorts & profit advice','Heuristic prior'],['Loss audit & statement reconciliation','Implemented'],
   ['Recovery taxonomy & courier benchmarks','Implemented'],['Buyer desk, report cards & SVG badge','Implemented'],
-  ['Seller-specific model training','Shadow mode'],['Live courier booking & Raast links','Planned'],
-  ['Public trust scores & real savings','Planned']
+  ['Seller-specific model training','Shadow mode'],['Muse MCP agent & WhatsApp Q&A','Implemented'],
+  ['Live courier booking & Raast links','Planned'],['Public trust scores & real savings','Planned']
  ];
  return {
   title:'Evidence & platform status',

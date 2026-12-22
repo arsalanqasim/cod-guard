@@ -31,8 +31,13 @@ REASONS = {
     "landmark_only": "Address relies on a landmark",
     "city_mismatch": "City in the address differs from the order city",
     "city_misspelling": "City in the address may be misspelled",
+    "missing_address": "Street address is blank",
+    "missing_city": "Shipping city is blank",
+    "placeholder_address": "Street address uses placeholder text",
+    "city_only": "Street address repeats the delivery city",
 }
 CLARIFICATION = "Please confirm your delivery city and share your house or flat number, street and area."
+PLACEHOLDER = re.compile(r"(?:n[ /.-]*a|none|unknown|test(?: address)?|dummy(?: address)?|asdf+|x{3,}|[-. ]+)")
 
 
 def normalized(text):
@@ -78,13 +83,22 @@ def classify_address(address, city):
         return None
     address = normalized(address)
     issues = []
+    expected = city_key(city)
+    if not expected:
+        issues.append("missing_city")
+    if not address:
+        return issues + ["missing_address"]
+    if PLACEHOLDER.fullmatch(address):
+        return issues + ["placeholder_address"]
+    if expected and city_key(address.strip(" .,،۔")) == expected:
+        return issues + ["city_only"]
     if len(re.findall(r"\w+", address)) < 4:
         issues.append("too_short")
     if not (ID_WORD.search(address) or NUMBER_AND_STREET.search(address)):
         issues.append("missing_identifier")
         if LANDMARK.search(address):
             issues.append("landmark_only")
-    if issue := _city_issue(address, city_key(city)):
+    if issue := _city_issue(address, expected):
         issues.append(issue)
     return issues
 

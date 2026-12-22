@@ -798,3 +798,70 @@ class MerchantPlatformTests(unittest.TestCase):
         self.assertIn("image/svg+xml", badge.headers["content-type"])
         self.assertIn("V5 Brand", badge.text)
         self.assertEqual(buyer.get("/buyer/badge/unknown-shop.myshopify.com.svg").status_code, 404)
+
+    def test_muse_agent_mcp_api_and_whatsapp_guardrails(self):
+        """End-to-end PG checks for agent:mcp key, Tier 1/2 WhatsApp guardrails, and buyer_intent block."""
+        owner, outsider = self.client(), self.client()
+        tenant = self.signin(owner, "muse-owner@example.test", name="Muse Shop")
+        self.signin(outsider, "muse-other@example.test", name="Other Muse Shop")
+        self.assertEqual(self.upload(owner).status_code, 201)
+
+        key_res = owner.post("/merchant/api-keys", json={"name": "Muse Phone", "scope": "agent:mcp"})
+        self.assertEqual(key_res.status_code, 201, key_res.text)
+        agent_headers = {"Authorization": f"Bearer {key_res.json()['key']}"}
+
+        summary = owner.get("/v1/agent/summary", headers=agent_headers)
+        self.assertEqual(summary.status_code, 200, summary.text)
+        self.assertEqual(summary.json()["orders"]["total"], 1)
+        self.assertEqual(len(owner.get("/v1/agent/orders?view=queue", headers=agent_headers).json()["orders"]), 1)
+
+        # Record buyer WhatsApp consent + simulated inbound message inside 24h window
+        self.assertEqual(owner.put("/merchant/orders/shared/contact-consent/whatsapp",
+                                   json={"opted_in": True, "evidence_reference": "checkout-optin"}).status_code, 200)
+        # Closed window rejected before any inbound message
+        self.assertEqual(owner.post("/v1/agent/whatsapp/conversations/shared/reply", headers=agent_headers,
+                                    json={"text": "Order ready hai"}).status_code, 409)
+        from records import now as utc_now
+        from platform_data import encrypt
+        with tenant_connection(tenant, writable=True) as db:
+            db.execute(
+                """INSERT INTO messages (tenant_id, order_id, text, source, intent, decision, why, at, actor, decision_revision)
+                   VALUES (?, 'shared', ?, 'whatsapp_inbound', 'delivery_inquiry', NULL, 'Buyer question', ?, 'whatsapp', 0)""",
+                (tenant, encrypt("Order kab aayega?", tenant, "shared", "message.text"), utc_now()),
+            )
+
+        # Tier 1 safe Urdu Q&A passes directly (simulated)
+        safe = owner.post("/v1/agent/whatsapp/conversations/shared/reply", headers=agent_headers,
+                          json={"text": "Aapka order 2-3 din mein Lahore pohanch jayega."})
+        self.assertEqual(safe.status_code, 200, safe.text)
+        self.assertEqual(safe.json()["mode"], "simulated")
+        self.assertFalse(safe.json()["approved"])
+
+        # Tier 1 blocks discount/money promise without approved=True
+        blocked = owner.post("/v1/agent/whatsapp/conversations/shared/reply", headers=agent_headers,
+                             json={"text": "We can give you 10% discount"})
+        self.assertEqual(blocked.status_code, 409, blocked.text)
+        self.assertTrue(blocked.json()["detail"]["requires_approval"])
+
+        # Tier 2 succeeds once explicitly approved
+        approved = owner.post("/v1/agent/whatsapp/conversations/shared/reply", headers=agent_headers,
+                              json={"text": "We can give you 10% discount", "approved": True})
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.assertTrue(approved.json()["approved"])
+
+        # Auto-confirm guard: address_change issue blocks subsequent CONFIRM via _apply
+        with tenant_connection(tenant, writable=True) as db:
+            db.execute(
+                """INSERT INTO merchant_verification_attempts
+                   (tenant_id,id,order_id,channel,connector_id,actor,recipient,expected_revision,status,expires_at)
+                   VALUES (?, ?, 'shared', 'whatsapp', 'whatsapp', 'test', ?, 0, 'accepted', now()+interval '1 hour')""",
+                (tenant, "a" * 32, merchant_verification._recipient(tenant, "03001234567")),
+            )
+            db.execute(
+                """INSERT INTO audit_events (tenant_id, actor, action, order_id, reference, at)
+                   VALUES (?, 'whatsapp', 'buyer_conversation_issue', 'shared', ?, ?)""",
+                (tenant, f"address_change:{'a' * 32}", utc_now()),
+            )
+            attempt = merchant_verification._attempt(db, tenant, "a" * 32)
+            merchant_verification._apply(db, tenant, attempt, "yes", "CONFIRM", "whatsapp", "03001234567")
+        self.assertNotEqual(owner.get("/orders/shared").json()["decision"], "SHIP")

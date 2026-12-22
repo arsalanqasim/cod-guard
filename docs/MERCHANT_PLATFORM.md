@@ -194,8 +194,10 @@ into a refusal label.
 
 See also: [INTELLIGENCE.md](INTELLIGENCE.md) (risk signals, history coverage,
 and review prompts), [FINANCE.md](FINANCE.md) (owner-only statement
-reconciliation, trial comparisons, and calculators), and [BUYER.md](BUYER.md)
-(`/buyer` store lookup and private order links).
+reconciliation, trial comparisons, and calculators), [BUYER.md](BUYER.md)
+(`/buyer` store lookup and private order links), and [MCP_AGENT.md](MCP_AGENT.md)
+(connecting Muse from your phone with `agent:mcp` keys and two-tier WhatsApp
+guardrails).
 
 Training export requires a linked shipment, purchase date, purchase-time
 amount and quantity, and matching courier evidence. Staff independently

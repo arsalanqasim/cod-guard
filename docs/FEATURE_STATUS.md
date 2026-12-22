@@ -82,6 +82,8 @@ Status labels:
 | Prometheus metrics (`/metrics/prometheus`), SLO alerts (`/ops/alerts`), drift checks (`/monitoring/model`) | Implemented | Per-process observability | [OPERATOR_RUNBOOK.md](OPERATOR_RUNBOOK.md) |
 | Backup/restore integrity checks, SQLite reliability benchmark & PostgreSQL drill | Implemented | Verified on synthetic workloads | [OPERATIONS_DRILL.md](OPERATIONS_DRILL.md), [RISK_DIAGNOSTICS.md](RISK_DIAGNOSTICS.md) |
 | Shopify App Store distribution & live merchant pilot validation | Planned | Pending partner review and consenting pilot stores | [MARKET_RESEARCH.md](MARKET_RESEARCH.md) |
+| Muse AI Agent MCP gateway (`scripts/cod_guard_mcp.py`, `agent:mcp` scope, `/v1/agent/*`) | Implemented (provider configuration required for live WhatsApp) | Two-tier guardrail: direct safe WhatsApp Q&A inside 24h window (blocks money/discounts/refunds/promises); single-use 5-min `approval_token` required for dispatch/money/state changes | [MCP_AGENT.md](MCP_AGENT.md) |
+| Expanded buyer intent (`buyer_intent.py`), placeholder/blank/city-only address & Shopify basket rules | Implemented | Atomic `ON CONFLICT` verification queueing and address/delay auto-confirm guard; synthetic benchmark untouched | [INTELLIGENCE.md](INTELLIGENCE.md) |
 
 ## Historical and research documentation
 

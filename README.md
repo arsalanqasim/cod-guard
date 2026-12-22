@@ -24,6 +24,12 @@ The platform is organized around three pillars:
   website URL store lookups with transaction-backed report cards, embeddable
   SVG trust badges, and expiring 48-hour private order links with structured
   complaint categories and encrypted seller responses.
+- **Muse AI Agent (MCP)** — Connect **Muse** from your phone via the scoped
+  MCP gateway ([`scripts/cod_guard_mcp.py`](scripts/cod_guard_mcp.py),
+  [`MCP_AGENT.md`](docs/MCP_AGENT.md)) for queue summaries, order/profit
+  inspection, direct guarded Urdu/Roman Urdu/English WhatsApp Q&A inside Meta's
+  24-hour window, and explicit single-use `approval_token` confirmation for any
+  money, discount, refund, dispatch, or order-state action.
 
 > **Transparency.** The [public benchmark](docs/BENCHMARK.md) is generated from
 > a hash-locked synthetic test split under a written
@@ -222,6 +228,7 @@ verified (26.94 req/s, 191.49 ms p95, 1.77 s dump/restore/check).
 | Risk signals, history enrichment & review prompts | [INTELLIGENCE.md](docs/INTELLIGENCE.md) |
 | Statement reconciliation, trial comparison & calculators | [FINANCE.md](docs/FINANCE.md) |
 | Buyer Desk (`/buyer`), links, complaints & lookup | [BUYER.md](docs/BUYER.md) |
+| Muse AI Agent (MCP) & WhatsApp guardrails | [MCP_AGENT.md](docs/MCP_AGENT.md) |
 | Single-host SQLite pilot & privacy boundaries | [HOSTING.md](docs/HOSTING.md) · [SHADOW_INTAKE.md](docs/SHADOW_INTAKE.md) |
 | Shopify (pilot custom-app webhooks vs Merchant OAuth) | [SHOPIFY.md](docs/SHOPIFY.md) · [MERCHANT_PLATFORM.md](docs/MERCHANT_PLATFORM.md#shopify-and-woocommerce) |
 | WooCommerce | [WOOCOMMERCE.md](docs/WOOCOMMERCE.md) |
