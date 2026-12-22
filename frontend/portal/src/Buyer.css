@@ -1,0 +1,38 @@
+.buyer-sheet {
+  margin: clamp(1rem, 7vh, 6rem) auto;
+  width: min(36rem, 94vw);
+  background: white;
+  overflow-wrap: anywhere;
+  box-shadow: 0 5px 24px #18355312;
+  line-height: 1.45;
+}
+.buyer-sheet::after {
+  display: block;
+  content: '';
+  height: 10px;
+  background: radial-gradient(circle at 50% 100%, var(--paper) 6px, transparent 6.5px) 0 0 / 21px 10px;
+}
+.buyer-sheet header {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  background: #1746a2;
+  padding: 1rem 6%;
+  color: white;
+  font: 700 1.5rem var(--heading);
+}
+.buyer-sheet header span { margin-left: auto; font: 600 1rem var(--body); }
+.buyer-sheet > div { padding: 6%; }
+.buyer-sheet h1 { font-size: clamp(2rem,5vw,2.8rem); line-height: 1.12; margin-bottom: .7rem; }
+.buyer-sheet h2, .buyer-tools h3 { font-size: 1.35rem; line-height: 1.2; }
+.buyer-sheet section, .buyer-tools section { margin: 1rem 0; padding: 1rem 0 0; border-top: 2px dashed #c7d6df; }
+.buyer-sheet p, .buyer-tools p { margin: .5rem 0; }
+.buyer-tools { overflow-wrap: anywhere; }
+.buyer-tools summary { font-weight: 600; }
+.buyer-tools button { margin: .35rem .4rem .35rem 0; }
+.buyer-sheet form { display: grid; gap: .5rem; margin: 1.4rem 0; grid-template-columns: minmax(0,1fr); }
+.buyer-sheet form :is(button,input,select) { height: 2.85rem; font-size: 1rem; }
+.buyer-sheet aside { display: flex; align-items: flex-start; gap: .8rem; color: #385366; }
+.buyer-sheet aside svg { flex-shrink: 0; }
+.buyer-error { color: #a62236; }
+.buyer-sheet a, .buyer-tools a { text-decoration: underline; color: #1746a2; }

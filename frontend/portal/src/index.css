@@ -119,6 +119,9 @@ textarea::placeholder, input::placeholder { color: var(--muted-ink); }
 .workspace-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.6rem; }
 .workspace-heading h1 { font-size: clamp(2.65rem, 4.2vw, 4.15rem); letter-spacing: -.037em; line-height: .98; }
 .workspace-heading p { margin-top: .5rem; color: var(--muted-ink); }
+.desk-actions { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin-block:.5rem; }
+.buyer-entry { display:inline-block; margin-top:1.4rem; color:#bcefd9; text-decoration:underline; text-underline-offset:.25rem; }
+@media(max-width:850px){.workspace-heading:has(.desk-actions){align-items:stretch;flex-direction:column;gap:.3rem}}
 .workbench {
   display: grid;
   grid-template-columns: minmax(0, 1.57fr) minmax(19rem, 1fr);

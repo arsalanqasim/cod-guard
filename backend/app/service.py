@@ -17,7 +17,8 @@ import risk_shadow
 from address_quality import classify_address
 
 from risk_engine import OPTIONAL_MODEL_FEATURES, assess as rule_assess
-from verification import parse_reply, apply_reply, opening_message
+from verification import parse_reply, apply_reply, opening_message, review_topics
+from storefront_features import coverage
 from artifacts import active_version
 from storage import queue_snapshot, read_state, state_snapshot, transaction, update_state
 from decision_events import append_event
@@ -198,7 +199,12 @@ def order_detail(order_id, tenant_id):
         context = dispatch_advice.queue_context(db, tenant_id, (order,), config)
     assessment = assess_order(order, state=state, tenant_id=tenant_id)
     assessment.update(dispatch_advice.annotate(order, assessment, context, config))
-    return order, assessment, state["messages"].get(order_id, [])
+    assessment["coverage"] = coverage(order, assessment)
+    messages = state["messages"].get(order_id, [])
+    for message in messages:
+        if message.get("intent") == "UNCLEAR" and (topics := review_topics(message.get("text"))):
+            message["review_topics"] = topics
+    return order, assessment, messages
 
 
 def _assess_in_transaction(db, tenant, order_id):

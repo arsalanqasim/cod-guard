@@ -30,8 +30,15 @@ export type Order = {
   queue_status: 'open' | 'closed_cancelled' | 'out_of_cod_scope' | 'closed_at_source'
   outcome?: 'delivered' | 'returned' | 'refused' | null
   reasons?: string[]
-  next_action?: { title: string; reason: string; next_step: string }
-  messages?: { text: string | null; source: string; intent: string; at: string; decision_revision: number }[]
+  rule_score?: number
+  ml_probability?: number | null
+  coverage?: { available: number; total: number; missing: string[]; status: 'scored' | 'missing_inputs' | 'model_unavailable' }
+  phone_velocity_24h?: number | null
+  customer_past_delivered?: number | null
+  customer_past_refusals?: number | null
+  next_action?: { action: string; title: string; reason: string; next_step: string }
+  messages?: { text: string | null; source: string; intent: string; at: string; decision_revision: number
+    review_topics?: { kind: string; guidance: string }[] }[]
 }
 
 export type ImportReceipt = { imported: number; errors: { row: number; error: string }[] }

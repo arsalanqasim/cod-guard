@@ -1,5 +1,12 @@
 # Shopify order intake (WS-C)
 
+> **Operating-mode note:** This guide documents the **single-host SQLite pilot**
+> custom-app webhook receiver. In the **Merchant Platform**, Shopify uses OAuth,
+> embedded App Bridge, optional GraphQL fulfillment holds, privacy webhooks,
+> time-ordered history enrichment, and opt-in public store lookup — see
+> [MERCHANT_PLATFORM.md](MERCHANT_PLATFORM.md#shopify-and-woocommerce),
+> [INTELLIGENCE.md](INTELLIGENCE.md), and [BUYER.md](BUYER.md).
+
 ## Per-seller installation
 
 Create a distinct custom-distribution app in the Dev Dashboard for each store. New legacy apps can no longer be created in the Shopify admin as of January 1, 2026. Use Shopify CLI's app template for installation/authentication, select custom distribution, disable multi-store installs, and send the generated install link to the store owner. Shopify requires an IP allowlist for new installations outside your organization starting **November 20, 2026**, and for existing external installations starting **January 1, 2027**. [Distribution and allowlist](https://shopify.dev/docs/apps/launch/distribution/select-distribution-method) · [Legacy custom apps](https://shopify.dev/changelog/posts/legacy-custom-apps-can-t-be-created-after-january-1-2026).

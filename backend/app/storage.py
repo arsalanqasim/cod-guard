@@ -1,5 +1,6 @@
 """Transactional projections over normalized SQLite records."""
 from contextlib import contextmanager
+from fastapi import HTTPException
 import risk_shadow
 from merchant_events import queue_order_event
 
@@ -88,6 +89,12 @@ def update_state(connection, tenant_id, order_ids):
     for order_id, events in state["events"].items():
         for event in events[event_counts.get(order_id, 0):]:
             if event["kind"] == "decision":
+                if (getattr(connection, "encrypted", False) and not event.get("default_snapshot")
+                        and not event.get("needs_review") and event.get("decision") == "SHIP"
+                        and connection.execute("""SELECT 1 FROM buyer_cases WHERE tenant_id=? AND order_id=?
+                            AND status IN ('pending','reopened') AND kind NOT IN ('confirm','review') LIMIT 1""",
+                                               (tenant_id, order_id)).fetchone()):
+                    raise HTTPException(409, "Review pending buyer requests before clearing this order")
                 add_decision(connection, tenant_id, order_id, event)
                 risk_shadow.record(connection, tenant_id, order_id, event)
             else:

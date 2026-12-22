@@ -21,7 +21,7 @@ tenant ID. Supply only the options that tenant uses.
 }
 ```
 
-Supported payment wording is JazzCash and Easypaisa. The dashboard and
+Supported payment wording is JazzCash and Easypaisa. The React portal and
 authenticated order routes show the advice. Start verification with
 `POST /orders/{order_id}/verification/preview` or the WhatsApp workflow.
 The simulated preview contains the proposed offer and address message.

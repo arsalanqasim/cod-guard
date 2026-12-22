@@ -1,5 +1,13 @@
 # Courier outcomes (WS-E)
 
+> **Operating-mode note:** This guide documents the **single-host SQLite pilot**
+> (manual TCS refresh, no automatic polling). In the **Merchant Platform**
+> (PostgreSQL + Celery), TCS polling is scheduled by Celery Beat and forwarded
+> courier events, failed-delivery recovery (`POST /v1/courier-attempts`), and
+> statement reconciliation are documented in
+> [MERCHANT_PLATFORM.md](MERCHANT_PLATFORM.md#couriers-and-training-inputs) and
+> [FINANCE.md](FINANCE.md).
+
 ## CSV baseline
 
 Upload UTF-8 CSV as multipart field `file` to `POST /integrations/couriers/outcomes/import` with a shadow tenant operator key. Use your existing queue order ID, not the store's order number. Confirm each shipment belongs to your store and each status is final. Up to 500 rows or 1 MiB; invalid rows reject the whole batch. This is an illustrative fixture:

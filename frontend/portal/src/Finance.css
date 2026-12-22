@@ -1,0 +1,20 @@
+.finance { max-height: 90dvh; overflow-y: auto; grid-template-columns: minmax(0,1fr); font-variant-numeric: tabular-nums; }
+.finance fieldset, .finance label, .finance > div > section { min-width: 0; }
+.finance p, .finance details, .finance fieldset > label { display: block; margin: 0 0 .8rem; }
+.finance summary { color: var(--action); font-weight: 600; }
+.finance details p, .finance details li { margin: .45rem 0; color: var(--muted-ink); overflow-wrap: anywhere; }
+.finance ul { max-height: 13rem; overflow: auto; }
+.fin-download { display: inline-flex; align-items: center; gap: .4rem; color: var(--action); text-decoration: underline; margin-bottom: .65rem; }
+.fin-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,14rem),1fr)); gap: .68rem 1rem; margin-bottom: 1rem; }
+.finance label { font-size: .94rem; }
+.finance input { margin-top: .22rem; }
+.fin-receipt { background: var(--paper); border-inline-start: .28rem solid var(--ready); padding: 1rem; margin: 1rem 0; }
+.fin-receipt h3 { font-size: 1.35rem; margin-bottom: .55rem; }
+.fin-receipt p { display: flex; justify-content: space-between; gap: .6rem; border-bottom: 1px dashed var(--line); margin: 0; padding: .4rem 0; }
+.fin-receipt b { text-align: right; overflow-wrap: anywhere; }
+.fin-receipt small { display: block; margin-top: .7rem; font-size: .9rem; color: var(--muted-ink); }
+.fin-scroll { overflow-x: auto; margin-block: 1rem; }
+.finance table { width: 100%; text-align: right; white-space: nowrap; }
+.finance caption, .finance th:first-child { text-align: left; }
+.finance caption { font-weight: 600; }
+.finance td, .finance th { border-bottom: 1px solid var(--line); padding: .4rem; }

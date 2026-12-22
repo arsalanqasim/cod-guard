@@ -1,18 +1,15 @@
 """COD-Guard verification agent core.
 
-Transport-agnostic: the same logic drives the demo chat UI now and the
-real WhatsApp Cloud API later. The agent's job in the FP/FN design:
+Transport-agnostic rules for order-bound text and button responses:
   - customer CONFIRMS  -> ship, even if the model flagged the order
                           (false-positive recovery)
   - customer DENIES    -> hold/cancel, even if the model passed it
                           (false-negative recovery)
   - no clear reply     -> the risk zone decides; AMBER stays held
 
-Reply understanding is rule-based v0 over English, Roman Urdu and Urdu
-script (deterministic and testable at a stall, no API key needed). An
-LLM classifier can be layered behind parse_reply() later without
-changing the decision logic.
+Merchant voice transcripts always require staff review.
 """
+import re
 import unicodedata
 import os
 import threading
@@ -59,6 +56,33 @@ def parse_reply(text: str) -> str:
     if normalized in DENY_REPLIES:
         return "DENY"
     return "UNCLEAR"
+
+
+_REVIEW_TOPICS = (
+    ("unauthorized", r"did(?:n't| not) (?:place|order)|never ordered|order nahi kiya|آرڈر نہیں کیا",
+     "Check whether the buyer placed this order before contacting them again."),
+    ("address_change", r"address|location|pata|ghar ka pata|پتہ|پتا|ایڈریس|لوکیشن",
+     "Confirm the city, house number, street and landmark with the buyer before editing the store order."),
+    ("reschedule", r"tomorrow|reschedule|later|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+                   r"kal|parson|jumma|baad|کل|پرسوں|جمعہ|بعد",
+     "Check the requested delivery date and confirm availability before dispatch."),
+    ("basket_change", r"without|instead|remove|replace|sirf|hata|badal|صرف|ہٹا|بدل",
+     "Check the requested items, quantity and revised price before asking for confirmation."),
+    ("trust_question", r"scam|genuine|original|parcel dikhao|fraud|اصلی|دکھاؤ",
+     "Check the buyer’s concern and share the store policy."),
+    ("price_question", r"price|cost|qeemat|keemat|kitne|قیمت|کتنے",
+     "Confirm the total including delivery charges."),
+)
+
+
+def review_topics(text):
+    """Suggest review tasks without granting consent or changing any decision."""
+    if not text or parse_reply(text) != "UNCLEAR":
+        return []
+    value = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    value = " ".join(value.split())
+    return [{"kind": kind, "guidance": guidance} for kind, pattern, guidance in _REVIEW_TOPICS
+            if re.search(r"\b(?:" + pattern + r")\b", value)]
 
 
 def opening_message(order: dict) -> str:

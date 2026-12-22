@@ -45,7 +45,7 @@ who checked the business and when. [Meta onboarding checklist](https://whatsappb
 5. `GET /integrations/whatsapp/status` reports tenant mode and delivery counters; `GET /integrations/whatsapp/orders/{order_id}` reports the individual attempt. Costs are list-rate estimates, not invoice totals. The code estimates known billable utility deliveries during the October–December rate-card window and leaves other paid amounts unset. The connector does not send outbound service messages or manually decrement a free-service counter.
 
 Missing credentials or a pending business verification keep sends
-simulated. The exhibition dashboard remains explicitly simulated. Daraz
+simulated. The offline walkthrough remains explicitly simulated. Daraz
 is score-and-queue only. Cloud handles signed quick replies and
 context-bound text. Live sender, template approval and paid delivery
 still require verified account evidence.

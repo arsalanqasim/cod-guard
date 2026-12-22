@@ -1,5 +1,7 @@
 # Round 9 Urdu voice evaluation
 
+> Historical research record — preserved for reproducibility. For current platform status see [FEATURE_STATUS.md](FEATURE_STATUS.md).
+
 Loudness.ai's Urdu Sukhan ASR v1 CTranslate2 checkpoint was downloaded
 with approved access at revision `f829afb90418c5cf29915f55761485b098a88142`.
 All five checkpoint files matched the published sizes. The SHA-256 of

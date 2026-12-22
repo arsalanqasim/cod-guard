@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from records import audit, connect, insert_order, now, open_order, seal_order, store_address_finding, write
 from merchant_events import queue_order_event
+from storefront_features import HISTORY_FIELDS, history_for
 
 
 OPEN = "open"
@@ -13,7 +14,9 @@ CANCELLED = "closed_cancelled"
 NON_COD = "out_of_cod_scope"
 CLOSED = "closed_at_source"
 STATUS_RANK = {OPEN: 0, CLOSED: 1, NON_COD: 2, CANCELLED: 3}
-SOURCE_FIELDS = ("customer_name", "product", "city", "phone", "amount_pkr", "address_words", "items_count", "utm_source", "utm_medium", "utm_campaign", "referring_site")
+SOURCE_FIELDS = ("customer_name", "product", "city", "phone", "phone_valid", "amount_pkr",
+                 "address_words", "address_has_landmark", "items_count", "utm_source", "utm_medium",
+                 "utm_campaign", "referring_site")
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,10 @@ def _reconcile(db, identity, order_id, previous, snapshot, actor):
         current = open_order(db, current)
         changes = {key: snapshot.details.get(key) for key in SOURCE_FIELDS
                    if current[key] != snapshot.details.get(key)}
+        if "phone" in changes and getattr(db, "encrypted", False):
+            # Never transfer buyer history to the replacement phone, even if a decision is frozen.
+            db.execute("DELETE FROM merchant_feature_history WHERE tenant_id=? AND order_id=?", (tenant_id, order_id))
+            changes.update(dict.fromkeys(HISTORY_FIELDS))
     conflict = bool(previous and previous["conflict"])
     if status_changed or changes:
         committed = db.execute("""SELECT EXISTS(SELECT 1 FROM decisions
@@ -147,7 +154,12 @@ def _store_orders(connection, identity, orders, actor):
         if connection.execute("SELECT 1 FROM orders WHERE tenant_id=? AND order_id=?",
                               (tenant_id, order_id)).fetchone():
             raise ValueError("External order ID collides with an imported order")
-        insert_order(connection, tenant_id, {**snapshot.details, "order_id": order_id, "data_source": channel})
+        order = {**snapshot.details, "order_id": order_id, "data_source": channel}
+        history = history_for(connection, tenant_id, order) if channel in ("SHOPIFY", "WOOCOMMERCE") else None
+        insert_order(connection, tenant_id, order)
+        if history:
+            connection.execute("""INSERT INTO merchant_feature_history
+                (tenant_id,order_id,buyer_key,placed_at) VALUES (?,?,?,?)""", history)
         connection.execute("INSERT INTO external_orders VALUES (?, ?, ?, ?, ?)", (*identity, external_id, order_id))
         if reconcile:
             _record_status(connection, identity, snapshot)

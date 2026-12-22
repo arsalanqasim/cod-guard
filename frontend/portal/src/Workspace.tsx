@@ -8,6 +8,8 @@ import { fileUpload, json, request, type ImportReceipt, type Order, type Session
 import { Brand, Decision, Failure, money, sourceName } from './shared'
 import { OrderPane } from './OrderPane'
 import { Connections } from './Connections'
+import { BuyerInbox } from './Buyer'
+import { Finance } from './Finance'
 
 const views = [
   { value: 'queue', label: 'Active queue' },
@@ -84,7 +86,11 @@ export function Workspace({ session, onSession }: {
       <div className="workspace-heading">
         <div><h1>{packing ? 'Packing queue' : 'Dispatch queue'}</h1>
           {packing && <p>Approved orders waiting to be packed.</p>}</div>
-        {!packing && <ImportOrders onImported={() => queryClient.invalidateQueries({ queryKey: queueKey })} />}
+        {!packing && <div className="desk-actions">
+          <BuyerInbox owner={tenant.role === 'owner'} />
+          {tenant.role === 'owner' && <Finance key={tenant.tenant_id} />}
+          <ImportOrders onImported={() => queryClient.invalidateQueries({ queryKey: queueKey })} />
+        </div>}
       </div>
       <div className={`workbench ${showingDetail ? 'show-detail' : ''}`}>
         <section className="queue" aria-label="Order queue">

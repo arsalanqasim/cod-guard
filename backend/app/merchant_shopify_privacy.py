@@ -132,7 +132,11 @@ def export(request_id: str, operator: Operator = Depends(owner_read)):
             order, = select_orders(db, tenant, order_id=link["order_id"])
             messages = db.execute("""SELECT text,at,source FROM messages WHERE tenant_id=? AND order_id=?
                 AND text IS NOT NULL ORDER BY id""", (tenant, link["order_id"])).fetchall()
+            cases = db.execute("""SELECT id,kind,note,status,created_at FROM buyer_cases
+                WHERE tenant_id=? AND order_id=?""", (tenant, link["order_id"])).fetchall()
             data.append({"external_order_id": link["external_id"],
+                         "buyer_requests": [{"kind": c["kind"], "status": c["status"], "at": c["created_at"].isoformat(),
+                                             "note": decrypt(c["note"], tenant, c["id"], "buyer.note")} for c in cases],
                          **{key: order[key] for key in ("customer_name", "phone", "city", "utm_source",
                                                         "utm_medium", "utm_campaign", "referring_site")},
                          "replies": [{**row, "text": reply_text(db, tenant, link["order_id"], row["text"])}
@@ -156,12 +160,13 @@ def complete_data_request(request_id: str, operator: Operator = Depends(owner_wr
 
 
 def _remove_contact(db, tenant, order_id):
+    db.execute("DELETE FROM merchant_feature_history WHERE tenant_id=? AND order_id=?", (tenant, order_id))
     order, = select_orders(db, tenant, order_id=order_id)
     if phone := normalize_phone(order["phone"]):
         recipient = _private_lookup("buyer-verification", f"{tenant}:{phone}")
         db.execute("DELETE FROM merchant_contact_consent WHERE tenant_id=? AND recipient=?", (tenant, recipient))
     for table in ("merchant_verification_attempts", "merchant_voice_jobs", "whatsapp_verifications",
-                  "network_contributions"):
+                  "network_contributions", "buyer_cases", "buyer_links"):
         db.execute(f"DELETE FROM {table} WHERE tenant_id=? AND order_id=?", (tenant, order_id))
 
 
@@ -173,6 +178,8 @@ def _redact_customer(db, tenant, shop, orders):
         _remove_contact(db, tenant, order_id)
         fields = seal_order(db, tenant, order_id, {"customer_name": "Redacted", "phone": "", "city": ""})
         db.execute("""UPDATE orders SET customer_name=?,phone=?,city=?,utm_source=NULL,utm_medium=NULL,
+            phone_valid=NULL,phone_velocity_24h=NULL,phone_fraud_history=NULL,customer_past_delivered=NULL,
+            customer_past_refusals=NULL,is_repeat_customer=NULL,address_has_landmark=NULL,address_words=NULL,
             utm_campaign=NULL,referring_site=NULL WHERE tenant_id=? AND order_id=?""",
                    (fields["customer_name"], fields["phone"], fields["city"], tenant, order_id))
         db.execute("UPDATE messages SET text=NULL WHERE tenant_id=? AND order_id=?", (tenant, order_id))

@@ -1,0 +1,52 @@
+# Merchant finance and pilot comparisons
+
+Open **Finance** in the dispatch queue as a store owner. The three views separate statement evidence, monthly projections and the expected contribution of an intervention. None changes an order, activates a model, contacts a buyer or charges a merchant. The application does not retain the uploaded CSV or save assumptions after the dialog closes.
+
+## Reconcile a statement
+
+Download the header from **Statement**. Use a normalized CSV export with one row per order, consolidating split invoice lines beforehand. Include the COD-Guard order ID. Do not upload customer names, addresses, phone numbers or full courier files with unrelated fields.
+
+The following fictitious rows illustrate the format. They require corresponding linked orders in the selected store to reconcile.
+
+~~~csv
+order_id,courier,tracking,outcome,gross_cod,freight,expected_freight,goods_cost,other_cost,arm
+A,tcs,TRACK1,delivered,2000.25,250,200,1000,5,control
+B,tcs,TRACK2,returned,0,350,,0,5,assisted
+C,,,cancelled,0,0,,0,2,assisted
+~~~
+
+Use UTF-8, the exact header order, at most 5,000 rows and 1 MiB. Amounts are nonnegative PKR with at most two decimal places. Enter known zeros explicitly. Missing cost and settlement values remain unresolved.
+
+| Column | Interpretation |
+|---|---|
+| order_id | Internal ID in this store. A storefront order number may differ. |
+| courier and tracking | Match the shipment link and courier evidence. Tracking is normalized to uppercase. |
+| outcome | delivered, returned or refused must match the latest order outcome and courier evidence. Use pending until settled. Cancelled requires a storefront cancellation with no conflict, shipment or outcome, blank shipping references and zero freight. |
+| gross_cod | Cash collected before freight and other deductions. Must match the order amount for delivery or zero otherwise. Net payouts require conversion using statement deductions before upload. Partial settlements, discounts after purchase and amount differences need separate review. |
+| freight | Actual total billed outbound and return freight including applicable surcharges. A previously recorded courier fee must agree. |
+| expected_freight | Optional contractual amount. Differences are highlighted. Matched totals always use actual freight. |
+| goods_cost | Cost of goods consumed or lost. Use zero for fully restocked returns. |
+| other_cost | Non-freight costs including packaging, payment fees, messages, refunds, staff expense and allocated subscriptions. Count each cost once. |
+| arm | Leave blank for ordinary reconciliation. For a preassigned comparison use control or assisted. |
+
+Duplicates exclude **every** occurrence of the same order or carrier/tracking pair. Missing links, inconsistent evidence, unknown or synthetic orders and incomplete costs also stay out of totals. Resolve exceptions against the source system and rerun the entire file. A matched row confirms consistency with the current store records. It does not independently verify the issuer or prove that a bank transfer cleared. Coverage is relative to submitted rows. Missing orders outside the file cannot be discovered from the file alone.
+
+Matched contribution equals gross collections less freight, consumed goods and other entered costs. Failed freight covers returned and refused consignments only. Courier breakdowns describe outcomes and costs. Destinations, product mix and shipment selection can explain apparent differences between carriers.
+
+The owner-only endpoint is POST /merchant/finance/reconcile with multipart fields file, control and assisted. Group counts default to zero. Monetary output uses integer paisa, except seller_savings_pkr, which deliberately remains null. The route uses the merchant session, portal origin protection, operator limits and a tenant-scoped database read. No migration is required.
+
+## Compare an externally assigned trial
+
+Before intervention, define eligibility, assign buyers consistently to the existing or assisted workflow, record the assignment and freeze both original counts. Keep repeated customers in one arm. Apply normal consent and staff safeguards. After settlement, include **all** eligible orders, even cancelled or pending ones. Allocate shared charges consistently to avoid hiding the cost of either process.
+
+Enter both original counts and upload the full cohort. Any exclusion, missing arm or count mismatch suppresses comparison. Unresolved holds and cancellations that lack storefront evidence must remain unresolved. Do not remove them to obtain a result. Files cannot be split for this comparison.
+
+For each arm the report multiplies contribution per eligible order by 100. The difference is assisted minus control, rounded to one paisa after subtraction. The software checks counts but cannot establish randomization, detect every omitted or substituted order, or account for repeat-customer correlation. Review uncertainty and imbalance separately before making commercial claims. This descriptive result does not establish savings.
+
+## Explore a proposed change
+
+**What if?** estimates monthly benefit from avoided failed shipments, less contact costs, software fees, additional expenses and margin lost on genuine sales. Use a contact cost inclusive of reminders and applicable call or messaging charges. The default example assumes 1,000 normal shipments, 20% returns, 10% relative prevention and PKR 350 per avoided failure. Subtracting PKR 1,250 in messaging, a PKR 3,000 fee and two lost margins of PKR 1,000 leaves PKR 750. Preventing 18 returns covers costs. One more lost sale makes this a PKR 250 loss.
+
+**Per order** compares immediate dispatch against an illustrative intervention. Margin already deducts successful delivery costs. Multiply that margin by delivery probability, subtract failure expense weighted by the unsuccessful shipment probability, then deduct the incremental intervention expense on every eligible order. Under intervention, deliveries and stops are mutually exclusive shares of the entire group. Stops produce zero contribution before intervention expense. The remaining share fails after dispatch. Use actual order-specific costs and plausible probabilities. The form never derives probabilities from the rule score or treats a buyer cancellation as an avoided return.
+
+See [commercial research](MARKET_RESEARCH.md), [operating budget](OPERATING_COST_MODEL.md) and [merchant platform](MERCHANT_PLATFORM.md). Pricing examples are hypotheses. Live billing, rate collection, bank integration, automatic trial allocation and learned intervention recommendations are outside this tool.

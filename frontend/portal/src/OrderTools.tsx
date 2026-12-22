@@ -10,6 +10,10 @@ type Channel = {
   attempt: { id: string; status: string } | null
 }
 type Verification = { channels: Channel[]; live_enabled: boolean }
+const reasons = { unavailable: 'Buyer unavailable', address: 'Address incomplete', carrier: 'Courier issue',
+  damaged: 'Damaged parcel', disputed: 'Disputed attempt', other: 'Other or unknown' }
+const stages = { review: 'Review needed', approved: 'Approved by staff', relayed: 'Relayed to carrier', closed: 'Review closed' }
+type Recovery = { revision: number; action: keyof typeof stages; reason: keyof typeof reasons }
 type Shipment = { courier: string; tracking: string; order_day: string | null; terminal: string | null; evidence_reference: string | null }
 
 const statusLabels: Record<string, string> = {
@@ -79,10 +83,16 @@ export function ShipmentTools({ path, tenant, outcome }: { path: string; tenant:
   const key = ['merchant-data', tenant, 'shipment', path]
   const query = useQuery({
     queryKey: key, enabled: open,
-    queryFn: async ({ signal }) => (await request<{ shipment: Shipment | null }>(`/merchant${path}/shipment`, { signal })).data,
+    queryFn: async ({ signal }) => (await request<{ shipment: Shipment | null; recovery?: Recovery }>(`/merchant${path}/shipment`, { signal })).data,
     refetchInterval: open ? 8_000 : false,
   })
   const shipment = query.data?.shipment
+  const step = query.data?.recovery
+  const record = useMutation({
+    mutationFn: ({ action, reason = step?.reason }: { action: keyof typeof stages; reason?: string }) =>
+      request(`/merchant${path}/recovery`, json('POST', { action, reason, revision: step?.revision ?? 0 })),
+    onSettled: () => client.invalidateQueries({ queryKey: key }),
+  })
   const save = useMutation({
     mutationFn: (data: FormData) => request(`/merchant${path}/shipment`, json('PUT', {
       courier: data.get('courier'), tracking: String(data.get('tracking')).trim(), order_day: data.get('order_day') || null,
@@ -106,6 +116,25 @@ export function ShipmentTools({ path, tenant, outcome }: { path: string; tenant:
     {shipment && <dl className="conflict-status"><div><dt>Courier</dt><dd>{shipment.courier}</dd></div>
       <div><dt>Tracking number</dt><dd>{shipment.tracking}</dd></div>
       {shipment.terminal && <div><dt>Courier outcome</dt><dd>{shipment.terminal}</dd></div>}</dl>}
+    {step && <p>Attempt · {reasons[step.reason]} · {stages[step.action]}</p>}
+    {shipment && !shipment.terminal && !outcome && <details>
+      <summary>Failed delivery review</summary>
+      {(!step || step.action === 'closed' || step.action === 'relayed') &&
+        <form className="desk-actions" onSubmit={e => submit(e, form => record.mutate({ action: 'review', reason: String(form.get('reason')) }))}>
+          <select aria-label="Attempt reason" name="reason">{Object.entries(reasons).map(([reason, label]) =>
+            <option key={reason} value={reason}>{label}</option>)}</select>
+          <Button size="sm" disabled={record.isPending}>Log failed attempt</Button>
+        </form>}
+      {step && step.action !== 'closed' && <>
+        <p>Check the buyer’s instructions first. Contact the courier separately. These controls only update your records.</p>
+        <div className="desk-actions">
+          {step.action === 'review' && <Button size="sm" disabled={record.isPending} onClick={() => record.mutate({ action: 'approved' })}>Approve reattempt</Button>}
+          {step.action === 'approved' && <Button size="sm" disabled={record.isPending} onClick={() => record.mutate({ action: 'relayed' })}>Mark relayed to courier</Button>}
+          <Button variant="outline" size="sm" disabled={record.isPending} onClick={() => record.mutate({ action: 'closed' })}>Close review</Button>
+        </div>
+      </>}
+      {record.error && <Failure error={record.error} />}
+    </details>}
     {query.isSuccess && (!shipment || !shipment.order_day) &&
       <form className="form-stack order-tool-form" onSubmit={(event) => submit(event, save.mutate)}>
         <label htmlFor="courier">Courier</label>

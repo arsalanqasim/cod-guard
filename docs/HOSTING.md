@@ -1,5 +1,10 @@
 # Single-host deployment
 
+> **Operating-mode note:** This guide covers the **single-host SQLite pilot**
+> and exhibition baseline. For the canonical multi-merchant PostgreSQL/Redis/Celery
+> architecture and React portal, see [MERCHANT_PLATFORM.md](MERCHANT_PLATFORM.md)
+> and [FEATURE_STATUS.md](FEATURE_STATUS.md).
+
 Use Python 3.13 to bootstrap a clean checkout with this command.
 
 ```text

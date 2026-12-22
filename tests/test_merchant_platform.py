@@ -64,7 +64,7 @@ class MerchantPlatformTests(unittest.TestCase):
         with psycopg.connect(cls.admin_dsn) as db:
             migrate(db, cls.runtime)
             migrate(db, cls.runtime)
-            assert db.execute("SELECT version FROM cod_guard.schema_version").fetchone() == (3,)
+            assert db.execute("SELECT version FROM cod_guard.schema_version").fetchone() == (4,)
             assert db.execute("SELECT name FROM cod_guard.merchant_accounts WHERE id='upgrade-fixture'").fetchone() == (
                 "Existing merchant",)
 
@@ -122,6 +122,87 @@ class MerchantPlatformTests(unittest.TestCase):
 
     def run_job(self, tenant, id, kind, handler):
         integration_jobs.run(service.STATE_PATH, tenant, id, {kind: handler})
+
+    def test_time_ordered_merchant_history_and_phone_change(self):
+        from connector_orders import ingest
+        from woocommerce import parse_order
+
+        owner = self.client()
+        tenant = self.signin(owner, "feature-audit@example.test", name="Synthetic features")
+        key = (tenant, "WOOCOMMERCE", "test")
+
+        def add(external, hour, phone="03001234567", updated=None):
+            snapshot = parse_order({
+                "id": external, "status": "processing", "payment_method": "cod", "currency": "PKR",
+                "billing": {"phone": phone}, "shipping": {"address_1": "House 5", "city": "Lahore"},
+                "date_created_gmt": f"2025-03-01T{hour:02}:00:00",
+                "date_modified_gmt": f"2025-03-01T{updated or hour:02}:00:00",
+            })
+            ingest(service.STATE_PATH, key, [snapshot], "test")
+            with tenant_connection(tenant) as db:
+                oid = db.execute("SELECT order_id FROM external_orders WHERE tenant_id=? AND external_id=?",
+                                 (tenant, str(external))).fetchone()[0]
+            return owner.get(f"/orders/{oid}").json()
+
+        first = add(41, 9)
+        self.assertEqual(first["phone_velocity_24h"], 1)
+        self.assertEqual(add(42, 8)["phone_velocity_24h"], 1)
+        third = add(43, 10, "+923001234567")
+        self.assertEqual(third["phone_velocity_24h"], 3)
+        self.assertEqual(third["rule_score"], 40)
+        self.assertEqual(third["coverage"]["status"], "missing_inputs")
+        self.assertEqual(add(41, 9)["phone_velocity_24h"], 1)
+        self.assertIsNone(add(41, 9, "03007654321", 11)["phone_velocity_24h"])
+        self.assertEqual(add(44, 12)["phone_velocity_24h"], 3)
+
+    def test_private_buyer_requests(self):
+        owner, buyer, outsider = self.client(), self.client(), self.client()
+        tenant = self.signin(owner, "buyer-case-owner@example.test", name="Synthetic shop")
+        self.signin(outsider, "buyer-case-outsider@example.test", name="Other shop")
+        self.assertEqual(self.upload(owner).json()["imported"], 1)
+        path = "/merchant/orders/shared/buyer-link"
+        self.assertEqual(outsider.post(path).status_code, 404)
+        first = owner.post(path).json()["token"]
+        ticket = {"token": owner.post(path).json()["token"]}
+        self.assertEqual(buyer.post("/buyer/order", json={"token": first}).status_code, 404)
+        response = buyer.post("/buyer/order", json=ticket)
+        self.assertEqual(response.json()["product"], "Shirt")
+        self.assertNotIn("03001234567", response.text)
+        self.assertNotIn("Private Buyer", response.text)
+        issue = ticket | {"kind": "complaint", "note": "Private complaint"}
+        self.assertEqual(owner.post("/orders/shared/verify", json={"text": "yes"}).status_code, 200)
+        self.assertEqual(len(owner.get("/orders?view=packing").json()), 1)
+        self.assertEqual(buyer.post("/buyer/request", json=issue | {"kind": "review"}).status_code, 409)
+        ref = buyer.post("/buyer/request", json=issue).json()["id"]
+        flagged = owner.get("/orders/shared").json()
+        self.assertEqual(flagged["decision"], "SHIP")
+        self.assertTrue(flagged["needs_review"])
+        self.assertEqual(owner.get("/orders?view=packing").json(), [])
+        self.assertEqual(owner.post("/orders/shared/verify", json={"text": "yes"}).status_code, 409)
+        self.assertEqual(buyer.post("/buyer/request", json=issue).status_code, 409)
+        self.assertEqual(outsider.get("/merchant/buyer-cases").json(), [])
+        case, = owner.get("/merchant/buyer-cases").json()
+        self.assertEqual(case["note"], issue["note"])
+        with tenant_connection(tenant) as db:
+            self.assertNotIn(issue["note"], db.execute("SELECT note FROM buyer_cases").fetchone()["note"])
+        self.assertEqual(owner.put("/merchant/buyer-cases/" + ref, json={"status": "handled"}).status_code, 200)
+        self.assertEqual(owner.get("/orders?view=packing").json(), [])
+        self.assertEqual(owner.post("/orders/shared/verify", json={"text": "yes"}).status_code, 200)
+        self.assertEqual(len(owner.get("/orders?view=packing").json()), 1)
+        self.assertEqual(buyer.post("/buyer/reopen", json=ticket | {"case_id": ref}).status_code, 200)
+        self.assertEqual(owner.get("/orders?view=packing").json(), [])
+        self.assertEqual(owner.get("/merchant/buyer-cases").json()[0]["status"], "reopened")
+        self.assertEqual(owner.delete(path).status_code, 200)
+        self.assertEqual(buyer.post("/buyer/order", json=ticket).status_code, 404)
+        expired = {"token": owner.post(path).json()["token"]}
+        with tenant_connection(tenant, writable=True) as db:
+            db.execute("UPDATE buyer_links SET expires=now()")
+        self.assertEqual(buyer.post("/buyer/order", json=expired).status_code, 404)
+        from buyer_retention import purge
+        with tenant_connection(tenant, writable=True) as db:
+            db.execute("UPDATE buyer_cases SET created_at=now()-interval '45 days'")
+        self.assertEqual(purge(tenant, 30), (1, 1))
+        self.assertIsNone(owner.get("/merchant/buyer-cases").json()[0]["note"])
 
     def test_erp_replay_revocation_and_signed_delivery(self):
         owner, outsider = self.client(), self.client()
@@ -197,6 +278,7 @@ class MerchantPlatformTests(unittest.TestCase):
             self.assertEqual(seller.get("/providers/shopify/oauth", params=params, follow_redirects=False).status_code, 303)
             self.assertEqual(seller.get("/providers/shopify/oauth", params=params, follow_redirects=False).status_code, 401)
             order = {"id": 4102, "test": False, "currency": "PKR", "financial_status": "pending",
+                     "created_at": "2025-03-01T02:00:00Z",
                      "payment_gateway_names": ["Cash on Delivery (COD)"], "total_price": "2500",
                      "shipping_address": {"name": "Synthetic buyer", "phone": "03001234567"},
                      "line_items": [{"title": "Shirt", "quantity": 1}]}
@@ -211,6 +293,16 @@ class MerchantPlatformTests(unittest.TestCase):
             self.assertEqual(imported.json(), {"imported": 1})
         self.assertEqual(seller.put(f"/merchant/shopify/{shop}/holds", json={"enforce": True}).status_code, 200)
         order_id = seller.get("/orders?search=4102").json()[0]["order_id"]
+        self.assertEqual(seller.get(f"/orders/{order_id}").json()["order_hour"], 7)
+        buyer = self.client()
+        domain = {"shop": shop}
+        self.assertIsNone(buyer.post("/buyer/store", json=domain).json()["connected_at"])
+        self.assertEqual(seller.put("/merchant/buyer-profiles", json=domain | {"publish": True}).status_code, 200)
+        self.assertTrue(buyer.post("/buyer/store", json=domain).json()["connected_at"])
+        self.assertEqual(seller.put("/merchant/buyer-profiles", json=domain | {"publish": False}).status_code, 200)
+        self.assertIsNone(buyer.post("/buyer/store", json=domain).json()["connected_at"])
+        ticket = {"token": seller.post(f"/merchant/orders/{order_id}/buyer-link").json()["token"]}
+        self.assertEqual(buyer.post("/buyer/request", json=ticket | {"kind": "confirm"}).status_code, 200)
         self.assertEqual(seller.post(f"/orders/{order_id}/verify", json={"text": "yes"}).status_code, 200)
         payload = {"connector": shop, "order_id": order_id, "external_id": "4102", "kind": "decision"}
         fulfillment = {"id": "FO1", "status": "ON_HOLD", "supportedActions": [{"action": "RELEASE_HOLD"}],
@@ -241,7 +333,11 @@ class MerchantPlatformTests(unittest.TestCase):
                 self.assertEqual(privacy_webhook("customers/redact", redaction).status_code, 200)
             job, = self.integration_rows(tenant, "shopify_privacy")
             self.run_job(tenant, job["id"], "shopify_privacy", merchant_shopify_privacy.process)
+            self.assertEqual(buyer.post("/buyer/order", json=ticket).status_code, 404)
             self.assertEqual(seller.get(f"/orders/{order_id}").json()["customer_name"], "Redacted")
+            with tenant_connection(tenant) as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM merchant_feature_history WHERE tenant_id=? AND order_id=?",
+                                             (tenant, order_id)).fetchone())
             self.assertEqual(seller.post(f"/providers/shopify/webhooks/{shop}/{callback}", headers=signed,
                                          content=body).json(), {"imported": 0})
             with tenant_connection(tenant, writable=True) as db:
@@ -288,6 +384,17 @@ class MerchantPlatformTests(unittest.TestCase):
         linked = owner.put(route + "/shipment", json={"courier": "postex", "tracking": "CG12345", "order_day": "2025-11-01"})
         self.assertEqual(linked.status_code, 200, linked.text)
         courier_headers, _ = self.machine_headers(owner, "courier:write")
+        failed = {"courier": "postex", "tracking": "CG12345", "event_id": "first-trip", "reason": "address"}
+        for _ in range(2):
+            response = owner.post("/v1/courier-attempts", headers=courier_headers, json=failed)
+            self.assertEqual(response.json(), {"revision": 1, "action": "review"})
+        self.assertIsNone(owner.get("/orders/shared").json()["outcome"])
+        action = {"reason": "address", "revision": 1, "action": "approved"}
+        self.assertEqual(owner.post(route + "/recovery", json=action).status_code, 200)
+        self.assertEqual(owner.post(route + "/recovery", json=action).status_code, 409)
+        handoff = action | {"revision": 2, "action": "relayed"}
+        self.assertEqual(owner.post(route + "/recovery", json=handoff).status_code, 200)
+        self.assertEqual(owner.get(route + "/shipment").json()["recovery"]["action"], "relayed")
         event = {"courier": "postex", "tracking": "CG12345", "event_id": "settled-123", "outcome": "refused"}
         accepted = owner.post("/v1/courier-events", headers=courier_headers, json=event)
         self.assertEqual(accepted.status_code, 202, accepted.text)
@@ -295,6 +402,7 @@ class MerchantPlatformTests(unittest.TestCase):
         self.assertEqual(owner.post("/v1/courier-events", headers=courier_headers,
                                     json=event | {"outcome": "returned"}).status_code, 409)
         self.run_job(tenant, accepted.json()["job_id"], "courier_terminal", merchant_couriers.apply_terminal)
+        self.assertEqual(owner.post(route + "/recovery", json=action | {"revision": 3, "action": "closed"}).status_code, 409)
         self.assertEqual(owner.get("/orders/shared").json()["outcome"], "refused")
         dataset = "/merchant/learning/dataset"
         self.assertEqual(len(owner.get(dataset).text.splitlines()), 1)

@@ -61,6 +61,7 @@ function SignIn({ onSession }: { onSession: (value: Session) => Promise<void> })
       <div>
         <h1>Cash-on-delivery<br />dispatch</h1>
         <p>Review buyer replies, catch storefront changes, and decide which orders to pack.</p>
+        <a className="buyer-entry" href="/buyer">Shopping here? Check a store →</a>
       </div>
     </section>
     <section className="signin-form" aria-label={title}>

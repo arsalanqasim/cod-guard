@@ -1,5 +1,12 @@
 # Merchant platform
 
+> **Quick local stack (synthetic data only).** Run `python scripts/local_stack.py up`
+> (or `start-cod-guard.bat` on Windows) to boot an isolated Docker Compose stack
+> ([`compose.local.yml`](../compose.local.yml)) with PostgreSQL 17, Redis 8,
+> Mailpit local inbox, FastAPI, `control`/`voice`/`integrations` Celery workers,
+> Celery Beat, and the React portal (including `/buyer`). See
+> [FEATURE_STATUS.md](FEATURE_STATUS.md) for status across all operating modes.
+
 Set `COD_GUARD_DATABASE_URL` to enable merchant mode on the FastAPI process.
 For the current exhibition and operator-provisioned shadow pilot, use the
 [single-host guide](HOSTING.md). Merchant mode provides email-verified
@@ -10,6 +17,11 @@ logging disabled. Environment-backed account settings serve the SQLite pilot.
 Merchant accounts configure connections through the portal.
 
 ## Provision the database and application
+
+Schema **v4** adds `merchant_feature_history` (time-ordered storefront inputs),
+`buyer_links`/`buyer_cases`/`buyer_profiles` ([BUYER.md](BUYER.md)), and
+`merchant_recovery` (failed-delivery review tracking). Rerunning the migration
+upgrades existing v1–v3 databases cleanly.
 
 1. Create a dedicated PostgreSQL database, a migration login with schema
    creation rights, and an ordinary login for the API and workers. Grant the
@@ -176,6 +188,17 @@ to `POST <public API base>/v1/courier-events` using a `courier:write` key.
 Send `courier`, `tracking`, `event_id`, and the terminal `outcome`
 (`delivered`, `returned`, or `refused`). Direct PostEx and Leopards adapters
 require carrier-supplied merchant contracts. CSV import remains available.
+
+Failed delivery attempts arrive at `POST <public API base>/v1/courier-attempts`
+(with a `courier:write` key) and open a separate review workflow
+(`POST /merchant/orders/{order_id}/recovery`) that records reason, staff
+approval, and manual courier handoff without turning an unsuccessful attempt
+into a refusal label.
+
+See also: [INTELLIGENCE.md](INTELLIGENCE.md) (risk signals, history coverage,
+and review prompts), [FINANCE.md](FINANCE.md) (owner-only statement
+reconciliation, trial comparisons, and calculators), and [BUYER.md](BUYER.md)
+(`/buyer` store lookup and private order links).
 
 Training export requires a linked shipment, purchase date, purchase-time
 amount and quantity, and matching courier evidence. Staff independently

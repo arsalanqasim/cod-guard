@@ -19,6 +19,7 @@ from connector_orders import (CANCELLED, CLOSED, NON_COD, OPEN, StorefrontSnapsh
 from records import DEMO_TENANT, connect
 from platform_data import database_url
 from address_quality import classify_address
+from storefront_features import checkout_features
 from risk_engine import validate_features
 
 
@@ -156,6 +157,7 @@ def parse_order(payload):
     return StorefrontSnapshot(str(external_id), OPEN, updated_at, {
         "customer_name": name[:200] or "Name unavailable", "product": titles[:200] or "Items unavailable",
         "phone": phone, "city": city,
+        **checkout_features(phone, address, payload.get("date_created_gmt"), gmt=True),
         "address_issues": classify_address(address, city) if address.strip() else None,
         **validate_features(risk),
         **traffic,
@@ -230,7 +232,7 @@ def poll_once(path, store, *, clock=lambda: datetime.now(timezone.utc)):
                     "modified_after": after.isoformat(), "modified_before": until.isoformat(),
                     "dates_are_gmt": "true", "orderby": "id", "order": "asc",
                     "per_page": PAGE_SIZE, "page": page,
-                    "_fields": "id,status,payment_method,currency,date_modified_gmt,date_paid_gmt,"
+                    "_fields": "id,status,payment_method,currency,date_created_gmt,date_modified_gmt,date_paid_gmt,"
                                "billing.first_name,billing.last_name,"
                                "billing.phone,billing.city,billing.address_1,billing.address_2,shipping.city,"
                                "shipping.address_1,shipping.address_2,line_items.name,line_items.quantity,total,meta_data",

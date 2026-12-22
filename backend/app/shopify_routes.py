@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 import service
 from address_quality import classify_address
+from storefront_features import checkout_features
 from connector_orders import CANCELLED, CLOSED, NON_COD, OPEN, StorefrontSnapshot, connection_state, ingest, source_timestamp
 from operators import Operator, require_operator
 from platform_data import database_url
@@ -131,6 +132,7 @@ def parse_order(shop, payload, topic):
         "customer_name": _text(shipping.get("name")) or "Name unavailable",
         "product": ", ".join(filter(None, (_text(item.get("title")) for item in items)))[:200] or "Items unavailable",
         "city": city, "phone": phone, **validate_features(flags),
+        **checkout_features(phone, address, payload.get("created_at")),
         "address_issues": classify_address(address, city) if address.strip() else None,
         **_traffic(payload),
     })

@@ -48,8 +48,8 @@ def render(report, lock):
               f"- Holdout ID/label SHA-256: `{lock['test_labels_sha256']}`", "",
               "## Reproduce", "", "Install `requirements.txt` and run `python scripts/build_demo.py` to regenerate",
               "the synthetic baseline, including this Markdown. To render the committed evaluation without fitting,",
-              "run `python backend/app/public_benchmark.py`. After demo retraining, the dashboard can download the",
-              "report rendered from the active model’s matching evaluation. Real courier pilot candidates are not published.",
+              "run `python backend/app/public_benchmark.py`. After demo retraining, download the active model’s",
+              "matching evaluation report from the API or regenerate this file. Real courier pilot candidates are not published.",
               "", "## Limits", "", "No subgroup accuracy, merchant pilot, measured savings, or production lift is established.",
               "Urdu voice is a functional demonstration; transcription or intent accuracy was not evaluated on this holdout.",
               "Channel and language rows are not zeroes: the dataset has neither cohort labels nor recorded conversations.", ""]

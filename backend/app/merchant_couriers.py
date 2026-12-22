@@ -41,6 +41,85 @@ class TCSSettings(BaseModel):
     token: SecretStr = Field(min_length=16, max_length=4096)
 
 
+Reason = Literal["unavailable", "address", "carrier", "damaged", "disputed", "other"]
+
+
+class FailedAttempt(BaseModel):
+    courier: Courier
+    tracking: str = Field(pattern=r"^[A-Za-z0-9-]{3,48}$")
+    event_id: str = Field(pattern=r"^[A-Za-z0-9_.:-]{3,128}$")
+    reason: Reason
+
+
+class RecoveryStep(BaseModel):
+    revision: int = Field(ge=0, strict=True)
+    action: Literal["review", "approved", "relayed", "closed"]
+    reason: Reason
+
+
+def _latest(db, tenant, order_id):
+    return db.execute("""SELECT revision,reason,action,created_at FROM merchant_recovery
+        WHERE tenant_id=? AND order_id=? ORDER BY revision DESC LIMIT 1""", (tenant, order_id)).fetchone()
+
+
+def _advance(db, operator, order_id, step, event_id=None):
+    tenant = operator.tenant_id
+    last = _latest(db, tenant, order_id)
+    if step.revision != (last["revision"] if last else 0):
+        raise HTTPException(409, "Delivery review changed. Refresh the shipment.")
+    if step.action != "review":
+        allowed = {"review": ("approved", "closed"), "approved": ("relayed", "closed"),
+                   "relayed": ("closed",)}
+        if not last or last["reason"] != step.reason or step.action not in allowed.get(last["action"], ()):
+            raise HTTPException(409, "Invalid delivery review transition")
+    _, assessment = service._assess_in_transaction(db, tenant, order_id)
+    if assessment["outcome"] or assessment["queue_status"] != "open" or assessment["storefront_conflict"]:
+        raise HTTPException(409, "Check the current order and shipment outcome first")
+    if step.action in ("approved", "relayed") and (
+            assessment["decision"] != "SHIP" or assessment["needs_review"]):
+        raise HTTPException(409, "Resolve the dispatch decision before requesting another attempt")
+    revision = step.revision + 1
+    db.execute("""INSERT INTO merchant_recovery(tenant_id,order_id,revision,event_id,reason,action)
+        VALUES(?,?,?,?,?,?)""", (tenant, order_id, revision, event_id, step.reason, step.action))
+    audit(db, tenant, operator.actor, "delivery_" + step.action, order_id=order_id, reference=step.reason)
+    return {"revision": revision, "action": step.action}
+
+
+@router.post("/v1/courier-attempts")
+def failed_attempt(body: FailedAttempt, operator: Operator = Depends(machine("courier:write"))):
+    """A failed attempt is a review task. It never becomes a refusal label."""
+    tenant = operator.tenant_id
+    with write(service.STATE_PATH, tenant_id=tenant) as db:
+        row = db.execute("""SELECT order_id,terminal FROM merchant_shipments
+            WHERE tenant_id=? AND courier=? AND tracking=?""", (tenant, body.courier, body.tracking.upper())).fetchone()
+        if not row:
+            raise HTTPException(404, "Shipment not linked")
+        order_id = row["order_id"]
+        old = db.execute("""SELECT revision,reason FROM merchant_recovery
+            WHERE tenant_id=? AND order_id=? AND event_id=?""", (tenant, order_id, body.event_id)).fetchone()
+        if old:
+            if old["reason"] != body.reason:
+                raise HTTPException(409, "Conflicting attempt reference")
+            return {"revision": old["revision"], "action": "review"}
+        if row["terminal"]:
+            raise HTTPException(409, "Shipment already settled")
+        last = _latest(db, tenant, order_id)
+        return _advance(db, operator, order_id, RecoveryStep(
+            revision=last["revision"] if last else 0, action="review", reason=body.reason), body.event_id)
+
+
+@router.post("/merchant/orders/{order_id}/recovery")
+def recovery(order_id: str, body: RecoveryStep, operator: Operator = Depends(write_operator)):
+    require_platform()
+    tenant = operator.tenant_id
+    with write(service.STATE_PATH, tenant_id=tenant) as db:
+        shipment = db.execute("""SELECT terminal FROM merchant_shipments
+            WHERE tenant_id=? AND order_id=?""", (tenant, order_id)).fetchone()
+        if not shipment or shipment["terminal"]:
+            raise HTTPException(409, "An unsettled shipment link is required")
+        return _advance(db, operator, order_id, body)
+
+
 class RefusalEvidence(BaseModel):
     confirmed: StrictBool
     reference: str = Field(pattern=r"^[A-Za-z0-9_.:-]{3,96}$")
@@ -68,7 +147,8 @@ def shipment(order_id: str, operator: Operator = Depends(require_operator)):
     with connect(service.STATE_PATH, tenant_id=tenant) as db:
         row = db.execute("""SELECT courier,tracking,order_day,terminal,evidence_reference,last_poll
             FROM merchant_shipments WHERE tenant_id=? AND order_id=?""", (tenant, order_id)).fetchone()
-    return {"shipment": dict(row) if row else None}
+        step = _latest(db, tenant, order_id) if row else None
+    return {"shipment": dict(row) if row else None, "recovery": dict(step) if step else None}
 
 
 @router.put("/merchant/orders/{order_id}/shipment")

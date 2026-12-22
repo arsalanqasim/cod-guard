@@ -1,5 +1,7 @@
 # Round 10 research
 
+> Historical research record — preserved for reproducibility. For current platform status see [FEATURE_STATUS.md](FEATURE_STATUS.md).
+
 Past activity and links between accounts have improved return-to-origin
 (RTO) ranking on Indian platforms that can observe those signals. The
 frozen [PK-REAL] dataset supports an experiment on past purchases within a

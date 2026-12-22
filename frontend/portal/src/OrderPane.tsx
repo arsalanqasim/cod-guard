@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { fileUpload, json, request, type Membership, type Order, type VoiceJob } from './api'
 import { Decision, Failure, money, sourceName } from './shared'
 import { BuyerContact, ShipmentTools } from './OrderTools'
+import { BuyerDesk } from './Buyer'
 
 const localTime = new Intl.DateTimeFormat('en-PK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' })
 const decisionLabels = { SHIP: 'Ship', VERIFY_FIRST: 'Verify first', HOLD: 'Hold', HOLD_CANCEL: 'Hold / cancel' }
@@ -65,21 +66,72 @@ export function OrderPane({ summary, merchant }: { summary: Order; merchant: Mem
       {!data.storefront_conflict && <section className="detail-section action-section">
         <h3>{data.next_action?.title ?? 'Dispatch decision'}</h3>
         <p>{data.next_action?.next_step ?? data.decision_why}</p>
-        {!!data.reasons?.length && <details><summary>Risk signals</summary><ul>{data.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></details>}
+        {available && data.next_action?.action === 'fix_address' &&
+          <AddressReview path={path} city={data.city} onChange={refresh} />}
+        <RiskEvidence order={data} />
       </section>}
       <section className="detail-section">
         <h3><Clock3 size={17} aria-hidden="true" /> Buyer evidence</h3>
         {data.messages?.length ? <ul className="messages">{data.messages.map((message, index) =>
           <li key={`${message.decision_revision}-${index}`}>
             <p dir="auto">{message.text ?? 'Reply expired'}</p>
+            {message.review_topics?.map(topic =>
+              <p key={topic.kind} className="text-sm text-[var(--review)]">{topic.guidance}</p>)}
             <span>{message.source} {message.at ? <time dateTime={message.at}>{localTime.format(new Date(message.at))}</time> : null}</span>
           </li>)}</ul> : <p className="muted">No buyer replies recorded.</p>}
       </section>
       {available && !data.verified && <BuyerContact path={path} tenant={merchant.tenant_id} />}
       {available && <ReviewActions path={path} order={data} tenant={merchant.tenant_id} onChange={refresh} />}
       <ShipmentTools path={path} tenant={merchant.tenant_id} outcome={data.outcome} />
+      <BuyerDesk key={data.order_id} order={data} />
     </>}
   </article>
+}
+
+function AddressReview({ path, city, onChange }: { path: string; city: string; onChange: () => Promise<void> }) {
+  const [address, setAddress] = useState('')
+  const [saved, setSaved] = useState(false)
+  const review = useMutation({
+    mutationFn: () => request(`${path}/dispatch-address`, json('PUT', { address: address.trim(), saved_at_source: saved })),
+    onSuccess: async () => { setAddress(''); setSaved(false); await onChange() },
+  })
+  return <details>
+    <summary>Check a corrected address</summary>
+    <form className="mt-2 grid gap-2" onSubmit={event => { event.preventDefault(); if (saved) review.mutate() }}>
+      <label>Address in {city || 'the source store'}
+        <Input value={address} dir="auto" autoComplete="off" maxLength={500} required
+          onChange={event => { setAddress(event.target.value); setSaved(false) }} />
+      </label>
+      <label><input type="checkbox" checked={saved} required onChange={event => setSaved(event.target.checked)} />
+        {' '}I saved this address in the source store.</label>
+      <p className="text-sm text-muted-foreground">This checks the address only. The dispatch decision stays unchanged.</p>
+      <Button variant="outline" size="sm" disabled={!saved || !address.trim() || review.isPending}>Check address</Button>
+      {review.error && <Failure error={review.error} />}
+    </form>
+  </details>
+}
+
+function RiskEvidence({ order }: { order: Order }) {
+  const { coverage, ml_probability: probability } = order
+  if (!coverage && !order.reasons?.length) return null
+  return <details><summary>Risk signals</summary>
+    {coverage && <>
+      <p className="mt-2 font-semibold">Rules {order.rule_score} / 100 points</p>
+      <p>{probability != null
+        ? `Model estimate ${(probability * 100).toFixed(1)}% risk of non-collection`
+        : coverage.status === 'missing_inputs' ? 'Model skipped due to incomplete inputs.' : 'Model unavailable.'}</p>
+      <p className="text-sm text-muted-foreground">{coverage.available} of {coverage.total} inputs available.
+        {coverage.missing.length > 0 && ' Missing ' + coverage.missing.map(name =>
+          name === 'phone_fraud_history' ? 'independent phone history' : name.replaceAll('_', ' ')).join(', ') + '.'}</p>
+      {order.phone_velocity_24h != null && <p className="mt-2">Same phone in the last 24 hours, including this order
+        <b> {order.phone_velocity_24h}</b></p>}
+      {order.customer_past_delivered != null && <p className="text-sm text-muted-foreground">
+        Earlier deliveries {order.customer_past_delivered} · Earlier refusals {order.customer_past_refusals ?? 'unknown'}
+      </p>}
+    </>}
+    <ul>{order.reasons?.filter(reason => !coverage || !reason.startsWith('Missing risk features:'))
+      .map(reason => <li key={reason}>{reason}</li>)}</ul>
+  </details>
 }
 
 function ReviewActions({ path, order, tenant, onChange }: {

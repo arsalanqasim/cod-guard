@@ -1,5 +1,11 @@
 # Real Urdu audio smoke test — 19 November 2026
 
+> **Operating-mode note:** This test record references the earlier single-host
+> exhibition setup. In the current **Merchant Platform** (React portal +
+> Celery voice worker), uploaded voice notes are transcribed offline and
+> **always require staff review** before updating an order reply. See
+> [MERCHANT_PLATFORM.md](MERCHANT_PLATFORM.md) and [FEATURE_STATUS.md](FEATURE_STATUS.md).
+
 Command: `python scripts/test_voice.py` (exit 0), using the bundled, attributed
 Google FLEURS Urdu/Pakistan recording, test row 0, record ID 1806. This is general
 read speech, not a COD customer note. See `data/voice_samples/ATTRIBUTION.md`.

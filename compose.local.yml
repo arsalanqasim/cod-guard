@@ -1,0 +1,104 @@
+# Loopback-only development. All data and mail are isolated from the operator environment.
+x-runtime: &runtime
+  image: cod-guard-local-api
+  environment: &env
+    COD_GUARD_DATABASE_URL: postgresql://cg_local:${CG_DEV_RUNTIME:?}@db/local
+    COD_GUARD_REDIS_URL: redis://broker:6379/0
+    COD_GUARD_AUTH_KEY: ${CG_DEV_AUTH:?}
+    COD_GUARD_DATA_KEYS: '{"active":"v1","keys":{"v1":"${CG_DEV_KEY:?}"}}'
+    COD_GUARD_PORTAL_ORIGINS: http://localhost:5173
+    COD_GUARD_LIVE_BUYER_CONTACT: "0"
+  depends_on:
+    provision: {condition: service_completed_successfully}
+    broker: {condition: service_healthy}
+x-worker: &worker
+  <<: *runtime
+  healthcheck:
+    test: ["CMD-SHELL", "celery -A backend.app.worker:app inspect ping -d worker@$$HOSTNAME -t 5 | grep -q pong"]
+    interval: 25s
+    timeout: 18s
+    retries: 5
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${CG_DEV_ADMIN:?}
+      POSTGRES_DB: local
+    volumes: ["development:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "local"]
+      interval: 3s
+      retries: 15
+  broker:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 15
+  provision:
+    image: cod-guard-local-api
+    build: .
+    user: "0:0"
+    command: ["python","scripts/local_provision.py"]
+    environment:
+      CG_DEV_ADMIN: ${CG_DEV_ADMIN:?}
+      CG_DEV_RUNTIME: ${CG_DEV_RUNTIME:?}
+    depends_on:
+      db: {condition: service_healthy}
+    volumes: ["mail:/mail-tls"]
+    healthcheck: {disable: true}
+  inbox:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8025:8025"]
+    depends_on:
+      provision: {condition: service_completed_successfully}
+    volumes: ["mail:/mail-tls:ro"]
+    environment:
+      MP_SMTP_TLS_CERT: /mail-tls/mail.crt
+      MP_SMTP_TLS_KEY: /mail-tls/mail.key
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      retries: 10
+  api:
+    <<: *runtime
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["mail:/mail-tls:ro"]
+    environment:
+      <<: *env
+      COD_GUARD_SMTP_HOST: inbox
+      COD_GUARD_SMTP_PORT: "1025"
+      COD_GUARD_SMTP_FROM: local@example.test
+      SSL_CERT_FILE: /mail-tls/mail.crt
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/ready',timeout=4)"]
+      interval: 6s
+      retries: 12
+  control:
+    <<: *worker
+    command: ["celery","-A","backend.app.worker:app","worker","-Q","control","-c","1","-n","worker@%h"]
+  voice:
+    <<: *worker
+    command: ["celery","-A","backend.app.worker:app","worker","-Q","voice","-c","1","-n","worker@%h"]
+  integrations:
+    <<: *worker
+    command: ["celery","-A","backend.app.worker:app","worker","-Q","integrations","-c","1","-n","worker@%h"]
+  beat:
+    <<: *runtime
+    command: ["celery","-A","backend.app.worker:app","beat","-s","/tmp/cg-schedule"]
+    healthcheck: {disable: true}
+  portal:
+    build:
+      context: frontend/portal
+      dockerfile: Dockerfile.local
+    depends_on:
+      api: {condition: service_healthy}
+      inbox: {condition: service_healthy}
+    ports: ["127.0.0.1:5173:80"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 5s
+      retries: 10
+volumes:
+  development:
+  mail:

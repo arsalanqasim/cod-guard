@@ -39,8 +39,8 @@ not live reply measurements. [Metric protocol](METRIC_PROTOCOL.md).
 
 Install `requirements.txt` and run `python scripts/build_demo.py` to regenerate
 the synthetic baseline, including this Markdown. To render the committed evaluation without fitting,
-run `python backend/app/public_benchmark.py`. After demo retraining, the dashboard can download the
-report rendered from the active model’s matching evaluation. Real courier pilot candidates are not published.
+run `python backend/app/public_benchmark.py`. After demo retraining, download the active model’s
+matching evaluation report from the API or regenerate this file. Real courier pilot candidates are not published.
 
 ## Limits
 

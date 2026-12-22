@@ -16,7 +16,7 @@ from merchant_auth import _private_lookup
 from platform_data import TenantConnection, encrypt
 
 
-_VERSION = 3
+_VERSION = 4
 _SOURCE_VERSION = 13
 _SERIAL_TABLES = ("audit_events", "messages", "reply_corrections")
 _SCOPED_TABLES = {
@@ -200,6 +200,21 @@ def migrate(db, runtime_role):
         for statement in _PRIVACY_SCHEMA:
             db.execute(statement)
         for table in ("shopify_privacy_requests", "shopify_redacted_orders"):
+            _tenant_policy(db, table, f"tenant_id = {current_tenant}")
+    if previous < 4 <= _VERSION:
+        import buyer_schema
+        from storefront_features import FEATURE_SCHEMA
+        db.execute("SET LOCAL search_path TO cod_guard, pg_catalog")
+        for statement in (*buyer_schema.SCHEMA, *FEATURE_SCHEMA):
+            db.execute(statement)
+        db.execute("""CREATE TABLE merchant_recovery (
+            tenant_id TEXT NOT NULL, order_id TEXT NOT NULL, revision INTEGER NOT NULL,
+            event_id TEXT, reason TEXT NOT NULL, action TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id,order_id,revision), UNIQUE (tenant_id,order_id,event_id),
+            FOREIGN KEY (tenant_id,order_id) REFERENCES merchant_shipments(tenant_id,order_id)
+            ON DELETE CASCADE)""")
+        for table in (*buyer_schema.SCOPED, "merchant_feature_history", "merchant_recovery"):
             _tenant_policy(db, table, f"tenant_id = {current_tenant}")
     if previous < _VERSION:
         db.execute("UPDATE cod_guard.schema_version SET version = %s", (_VERSION,))

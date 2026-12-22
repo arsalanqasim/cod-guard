@@ -1,6 +1,6 @@
 # Auditable reputation network (WS-H)
 
-This is a disabled-by-default shadow pilot, not a blacklist or automatic dispatch rule. Outcomes may reflect courier problems, mistaken records or reassigned/shared phones. A return or refusal is not proof of buyer fraud. The model, queue decisions, and WhatsApp eligibility do not read these counts.
+This is a disabled-by-default shadow pilot, not a blacklist or automatic dispatch rule. Outcomes may reflect courier problems, mistaken records or reassigned/shared phones. A return or refusal is not proof of buyer fraud. The model, queue decisions, and WhatsApp eligibility do not read these counts. This experimental buyer-outcome network is separate from the Buyer Desk store lookup in [BUYER.md](BUYER.md).
 
 ## Consent and contribution
 
@@ -12,7 +12,7 @@ This is a disabled-by-default shadow pilot, not a blacklist or automatic dispatc
 
 `GET /network/orders/{order_id}/counts` requires an order in the caller's own tenant and separate active consent for that phone. It returns only aggregate delivered, returned and refused counts, and only when at least three distinct **other** sellers contribute for that phone. There is no arbitrary phone lookup, and absent/suppressed/interested-but-insufficient data all receive `counts: null`. No other seller name, order ID, timestamp, items, fees, address, raw phone or digest is shared. Orders remain in their own tenant records; network tables use a purpose-separated HMAC-SHA256 of the normalized phone and internal order references for deduplication and correction. Digests are **pseudonymous**, not anonymous; treat the database and key as sensitive. See [ICO technical guidance](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/data-sharing/anonymisation/pseudonymisation/) for hashing considerations, not a statement of local law.
 
-`GET /network/size` and the dashboard show the number of distinct currently allowlisted sellers with at least one unexpired contribution. Neither enrolled-but-empty sellers nor synthetic fixtures count. Disabled and zero are shown distinctly. This measures participation, not customers, market reach, or merchant pilots.
+`GET /network/size` reports the number of distinct currently allowlisted sellers with at least one unexpired contribution. Neither enrolled-but-empty sellers nor synthetic fixtures count. Disabled and zero are shown distinctly. This measures participation, not customers, market reach, or merchant pilots.
 
 ## Withdrawal, correction and removal
 

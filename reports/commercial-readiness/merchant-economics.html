@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>COD-Guard · Merchant economics</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f5ef;color:#152d36;font:16px/1.45 system-ui;margin:0 auto;max-width:1100px;padding:4vw}header,footer{font-size:14px}h1{font-size:clamp(28px,4vw,50px);letter-spacing:-.05em;line-height:1.05;margin:18px 0}h2{font-size:18px;margin:0 0 14px}main{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:24px 0}section{padding:24px;background:white;border-radius:14px}label,.line{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #dde3e3}input,button{font:inherit;border:1px solid #bbcacc;background:#f5f9ff;color:#144689;border-radius:6px;padding:7px;width:110px;text-align:right}button{width:auto;cursor:pointer;text-align:center;margin:2px}button:hover{background:#d8ecf4}article{font-variant-numeric:tabular-nums;background:#123440;color:white;padding:26px;border-radius:14px}.line{border-color:#375564}.line b{white-space:nowrap}strong{display:block;font-size:clamp(26px,4vw,44px);letter-spacing:-.04em;color:#81efcd}small{display:block;color:#bfdadf;margin:10px 0 18px}hr{border:0;border-top:1px solid #63808b;margin:22px 0}footer{padding-bottom:24px}a{color:inherit}@media(max-width:740px){main{grid-template-columns:1fr}section,article{padding:16px}}
+</style>
+<header>COD-GUARD &nbsp; / &nbsp; COMMERCIAL RESEARCH &nbsp; / &nbsp; PKR PER MONTH</header>
+<h1>Would switching pay for itself?</h1>
+<p>Compare a proposed workflow with what the seller does today. All presets are hypothetical. No merchant savings have been measured.</p>
+<nav><button data-case="2">Small improvement</button> <button data-case="10">Working example</button> <button data-case="20">Strong improvement</button> <button data-case="25">Walkthrough assumptions</button></nav>
+<main><section><h2>Seller assumptions</h2><div id="fields"></div></section><article aria-live="polite" id="output"></article></main>
+<footer><b>How to read the estimate</b>
+<p>Start with orders the seller would normally ship. Enter the fraction of baseline returns prevented <em>on top of existing checks</em>. Only count parcels that would have failed and are stopped before shipping. Use invoice costs actually avoided, excluding the product's selling price. A return fee can be zero.</p>
+<p>Lost contribution means net revenue less product and variable fulfilment costs on genuine sales lost through extra friction. Include displaced tools only if cancelled. Put extra staff costs, calls, taxes and setup amortization in other costs. Exclude the value of staff time unless spending really falls. Recovered sales are excluded.</p>
+<p>The walkthrough preset reproduces its narrow courier and messaging scenario with fees and lost sales set to zero. The proposed subscription is a pricing experiment. See <a href="../../docs/MARKET_RESEARCH.md">research notes</a>. No data leaves this file.</p></footer>
+<script>
+const labels=['Normal shipments','Baseline return rate (%)','Share of returns prevented (%)','Avoidable cost per return','Share contacted (%)','Messages per contact','Cost per message','Proposed subscription','Genuine sales lost','Contribution per lost sale','Old costs actually removed','Other new costs'];
+const defaults=[1000,20,10,350,25,1,5,3000,2,1000,0,0];
+const fields=document.querySelector('#fields'),out=document.querySelector('#output');
+labels.forEach((name,i)=>{const l=document.createElement('label'),a=document.createElement('input');a.type='number';a.required=true;a.min=i===0?1:0;a.step=[0,8].includes(i)?1:'any';if([1,2,4].includes(i))a.max=100;a.value=defaults[i];l.append(name,a);fields.append(l)});
+const inputs=[...fields.querySelectorAll('input')],fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
+function update(){
+ const [n,r,p,c,v,m,w,s,l,g,d,x]=inputs.map(a=>a.valueAsNumber);
+ const returns=n*r/100,avoid=returns*p/100,msg=n*v/100*m*w,loss=l*g,burden=msg+s+loss+x-d,net=avoid*c-burden;
+ if(inputs.some(a=>!a.validity.valid)||l>n-returns||!Number.isFinite(net)){out.textContent='Check the inputs. Use valid percentages and limit lost sales to normally delivered orders.';return}
+ const row=(label,val)=>'<div class="line"><span>'+label+'</span><b>'+fmt(val)+'</b></div>';
+ const target=burden<=0?0:c>0?Math.ceil(burden/c):Infinity;
+ out.innerHTML='Estimated monthly '+(net<0?'loss':'benefit')+'<strong style="color:'+(net<0?'#ffbe95':'#81efcd')+'">PKR '+fmt(Math.abs(net))+'</strong><small>'+fmt(avoid)+' of '+fmt(returns)+' expected returns prevented · '+fmt(100*net/n)+' PKR per 100 normal shipments</small>'+
+ row('Avoided shipment costs',avoid*c)+row('Old costs removed',d)+row('Messaging',-msg)+row('Subscription',-s)+row('Lost contribution',-loss)+row('Other new costs',-x)+'<hr><h2>Break-even</h2>'+
+ (target>returns?'Even preventing all expected returns would fall short.':fmt(target)+' prevented returns needed per month.')+
+ '<p>'+(net+s<0?'Even a free subscription would leave the seller worse off.':'Maximum monthly fee at break-even is PKR '+fmt(net+s)+'.')+'</p><hr><h2>What if effectiveness changes?</h2><small>Net PKR by share of baseline returns prevented. All other inputs stay fixed.</small>'+[0,2,5,10,15,20,25].map(t=>row(t+'%',returns*t/100*c-burden)).join('');
+}
+fields.oninput=update;document.querySelectorAll('button').forEach(b=>b.onclick=()=>{inputs.forEach((a,i)=>a.value=defaults[i]);inputs[2].value=b.dataset.case;if(b.dataset.case==='25')inputs[7].value=inputs[8].value=0;update()});update();
+</script></html>
