@@ -69,7 +69,7 @@ services:
       COD_GUARD_SMTP_HOST: inbox
       COD_GUARD_SMTP_PORT: "1025"
       COD_GUARD_SMTP_FROM: local@example.test
-      SSL_CERT_FILE: /mail-tls/mail.crt
+      SSL_CERT_FILE: /mail-tls/ca-bundle.crt
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/ready',timeout=4)"]
       interval: 6s

@@ -12,6 +12,7 @@ sys.path[:0] = [str(ROOT / "backend/app"), str(ROOT)]
 
 from address_quality import classify_address
 from buyer_intent import interpret
+import merchant_agent
 from merchant_agent import detect_commercial_commitment
 import next_action
 from risk_engine import rule_score, shopify_basket
@@ -157,6 +158,57 @@ class MuseGuardrailAndMcpTests(unittest.TestCase):
         asyncio.run(run())
         approved_calls = [c for c in calls if c[2] and c[2].get("approved") is True]
         self.assertEqual(len(approved_calls), 1)
+
+    def test_auto_qa_guardrails_and_safe_reply_drafting(self):
+        order = {
+            "order_id": "shopify-abc123",
+            "source_order_id": "19114584277357",
+            "customer_name": "Shopify Order #1003",
+            "product": "Leather Bifold Wallet",
+            "items_count": 2,
+            "amount_pkr": 53282.0,
+            "city": "Islamabad",
+        }
+        assessment = {"verified": False, "decision": "VERIFY_FIRST"}
+        self.assertEqual(merchant_agent.detect_inbound_approval_triggers("What is my order ID?", "UNCLEAR"), [])
+        reply = merchant_agent.draft_safe_qa_reply(order, assessment, "Zariya Home & Apparel", "What is my order ID?")
+        self.assertIn("#1003", reply)
+        self.assertEqual(merchant_agent.detect_commercial_commitment(reply), [])
+
+        city_reply = merchant_agent.draft_safe_qa_reply(order, assessment, "Zariya Home & Apparel", "What city is it going to?")
+        self.assertIn("Islamabad", city_reply)
+        self.assertEqual(merchant_agent.detect_commercial_commitment(city_reply), [])
+
+        blocked_cases = [
+            ("Can you give me 20% discount?", "UNCLEAR", "discount_or_percent"),
+            ("Send JazzCash account number", "UNCLEAR", "payment_instruction"),
+            ("I want a refund please", "UNCLEAR", "refund_or_return"),
+            ("When will it be delivered tomorrow?", "delivery_inquiry", "cancellation_or_dispatch_promise"),
+            ("Change my address to Gulberg Lahore", "address_change", "address_change"),
+        ]
+        for text, intent, expected_trigger in blocked_cases:
+            triggers = merchant_agent.detect_inbound_approval_triggers(text, intent)
+            self.assertIn(expected_trigger, triggers, f"Expected {expected_trigger} for {text!r}, got {triggers}")
+
+    def test_clear_text_confirm_cancel_variants_and_ack_copy(self):
+        self.assertEqual(interpret("Ok cancel by order"), "DENY")
+        self.assertEqual(interpret("cancel by order"), "DENY")
+        self.assertEqual(interpret("pls cancle this order"), "DENY")
+        self.assertEqual(interpret("ok confirm my order"), "CONFIRM")
+        self.assertEqual(interpret("ok confirm by order"), "CONFIRM")
+        self.assertEqual(interpret("please don't send my order"), "DENY")
+        for unclear in ("no cancel", "don't cancel my order", "did you cancel my order?", "cancel after 5pm", "cancel one item"):
+            self.assertEqual(interpret(unclear), "UNCLEAR", f"Expected UNCLEAR for {unclear!r}")
+
+        order = {"order_id": "shopify-abc", "source_order_id": "19114584277357", "customer_name": "Shopify Order #1003"}
+        self.assertEqual(
+            merchant_agent.decision_ack_text(order, "SHIP"),
+            "Thank you, your order #1003 is confirmed. We will dispatch it soon.",
+        )
+        self.assertEqual(
+            merchant_agent.decision_ack_text(order, "HOLD_CANCEL"),
+            "Your order #1003 has been cancelled / held and will not be dispatched.",
+        )
 
 
 if __name__ == "__main__":

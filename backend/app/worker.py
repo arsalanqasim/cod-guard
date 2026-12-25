@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import job_trace
 import platform_jobs
 import integration_jobs
+import merchant_agent
 import merchant_events
 import merchant_couriers
 import merchant_shopify
@@ -62,6 +63,8 @@ def integration(tenant_id, job_id):
         "woo_poll": merchant_woo.sync,
         "woo_writeback": merchant_woo.writeback,
         "buyer_contact": merchant_verification.send,
+        "buyer_qa_auto_reply": merchant_agent.auto_reply_whatsapp,
+        "buyer_decision_ack": merchant_agent.send_decision_ack_whatsapp,
         "buyer_audio": merchant_verification.transcribe,
         "courier_terminal": merchant_couriers.apply_terminal,
         "tcs_poll": merchant_couriers.poll_tcs,

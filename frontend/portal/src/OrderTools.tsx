@@ -5,11 +5,18 @@ import { Input } from '@/components/ui/input'
 import { json, request, type CourierStat } from './api'
 import { Failure, money } from './shared'
 
+type VerificationEvent = { action: string; reference: string | null; at: string; actor: string }
 type Channel = {
   channel: 'whatsapp' | 'calls'; opted_in: boolean
-  attempt: { id: string; status: string } | null
+  consent_source?: string | null; consent_at?: string | null
+  attempt: {
+    id: string; status: string
+    delivery_status?: string | null; provider_id?: string | null
+    provider_error?: string | null; created_at?: string | null
+  } | null
+  events?: VerificationEvent[]
 }
-type Verification = { channels: Channel[]; live_enabled: boolean }
+type Verification = { channels: Channel[]; live_enabled: boolean; mode?: 'live' | 'simulated' }
 const reasons = { unavailable: 'Buyer unavailable', address: 'Address incomplete', carrier: 'Courier issue',
   damaged: 'Damaged parcel', disputed: 'Disputed attempt', other: 'Other or unknown' }
 const failureCategories = {
@@ -36,7 +43,18 @@ type Shipment = { courier: string; tracking: string; order_day: string | null; t
 const statusLabels: Record<string, string> = {
   queued: 'Queued', accepted: 'Sent to provider', submitting: 'Submitting', unconfirmed: 'Provider acceptance unconfirmed',
   waiting_review: 'Needs staff review', confirmed: 'Buyer confirmed', denied: 'Buyer declined', cancelled: 'Cancelled',
-  expired: 'Reply window expired',
+  expired: 'Reply window expired', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Failed',
+}
+const eventLabels: Record<string, string> = {
+  contact_queued: 'Queued', contact_accepted: 'Accepted by provider', contact_failed: 'Send failed',
+  contact_resent: 'Resend requested', whatsapp_sent: 'WhatsApp sent', whatsapp_delivered: 'WhatsApp delivered',
+  whatsapp_read: 'WhatsApp read', whatsapp_failed: 'WhatsApp delivery failed',
+  whatsapp_inbound_received: 'Inbound WhatsApp message', auto_qa_replied: 'Auto Q&A reply sent',
+  auto_qa_blocked: 'Auto Q&A held (approval required)', auto_qa_failed: 'Auto Q&A send failed',
+  whatsapp_ack_sent: 'Decision ack sent', whatsapp_ack_delivered: 'Decision ack delivered',
+  whatsapp_ack_read: 'Decision ack read', whatsapp_ack_failed: 'Decision ack failed',
+  whatsapp_ack_blocked: 'Decision ack blocked',
+  contact_opt_in: 'Buyer opted in', contact_opt_out: 'Buyer opted out',
 }
 
 export function BuyerContact({ path, tenant }: { path: string; tenant: string }) {
@@ -50,11 +68,17 @@ export function BuyerContact({ path, tenant }: { path: string; tenant: string })
   const invalidate = () => client.invalidateQueries({ queryKey: key })
   if (query.error) return <div className="detail-section"><Failure error={query.error} retry={() => void query.refetch()} /></div>
   if (!query.data?.channels.length) return null
+  const isLive = query.data.live_enabled
   return <section className="detail-section">
-    <h3>Contact buyer</h3>
-    {!query.data.live_enabled && <p className="muted">Live buyer contact is disabled for this deployment.</p>}
+    <div className="connection-row">
+      <h3>Contact buyer</h3>
+      <span className={`decision ${isLive ? 'decision-ready' : 'decision-neutral'}`}>
+        {isLive ? 'Live' : 'Simulated'}
+      </span>
+    </div>
+    {!isLive && <p className="muted">Live buyer contact is disabled for this deployment.</p>}
     {query.data.channels.map((channel) =>
-      <ContactChannel key={channel.channel} path={path} config={channel} live={query.data.live_enabled} onChange={invalidate} />)}
+      <ContactChannel key={channel.channel} path={path} config={channel} live={isLive} onChange={invalidate} />)}
   </section>
 }
 
@@ -68,18 +92,50 @@ function ContactChannel({ path, config, live, onChange }: {
     onSuccess: async () => { setEvidence(''); await onChange() },
   })
   const send = useMutation({
-    mutationFn: () => request(`/merchant${path}/verification/${config.channel}`, { method: 'POST' }),
+    mutationFn: (resend: boolean) => request(`/merchant${path}/verification/${config.channel}${resend ? '?resend=true' : ''}`, { method: 'POST' }),
     onSuccess: onChange,
   })
   const label = config.channel === 'whatsapp' ? 'WhatsApp' : 'Urdu confirmation call'
   const action = config.channel === 'whatsapp' ? 'Send WhatsApp confirmation' : 'Trigger confirmation call'
-  const busy = config.attempt && ['queued', 'submitting', 'accepted', 'unconfirmed'].includes(config.attempt.status)
+  const resendAction = config.channel === 'whatsapp' ? 'Resend WhatsApp confirmation' : 'Retry confirmation call'
+  const attempt = config.attempt
+  const busy = attempt && ['queued', 'submitting'].includes(attempt.status)
+  const canResend = attempt && ['unconfirmed', 'failed', 'expired', 'cancelled', 'waiting_review', 'accepted'].includes(attempt.status)
+  const badgeKey = attempt
+    ? (['confirmed', 'denied'].includes(attempt.status) ? attempt.status : (attempt.delivery_status || attempt.status))
+    : null
+  const badgeTone = badgeKey === 'confirmed' || badgeKey === 'delivered' || badgeKey === 'read'
+    ? 'decision-ready'
+    : badgeKey === 'failed' || badgeKey === 'unconfirmed' || badgeKey === 'denied'
+      ? 'decision-conflict'
+      : 'decision-neutral'
   return <div className="contact-channel">
-    <div className="connection-row"><span><strong>{label}</strong><small>{config.opted_in ? 'Opted in' : 'Opt-in required'}</small></span>
-      {config.attempt && <span className="decision decision-neutral">{statusLabels[config.attempt.status] ?? config.attempt.status}</span>}</div>
-    <Button size="sm" variant="outline" disabled={!live || !config.opted_in || !!busy || send.isPending}
-      onClick={() => send.mutate()}>{send.isPending ? 'Queuing…' : action}</Button>
+    <div className="connection-row">
+      <span>
+        <strong>{label}</strong>
+        <small>{config.opted_in ? `Opted in${config.consent_source ? ` · ${config.consent_source}` : ''}` : 'Opt-in required'}</small>
+      </span>
+      {badgeKey && <span className={`decision ${badgeTone}`}>{statusLabels[badgeKey] ?? badgeKey}</span>}
+    </div>
+    {attempt?.provider_id && <p className="muted text-xs">Ref: {attempt.provider_id.slice(0, 32)}{attempt.provider_id.length > 32 ? '…' : ''}</p>}
+    {attempt?.provider_error && <p className="notice notice-error text-sm" role="alert">{attempt.provider_error}</p>}
+    <div className="desk-actions">
+      {!attempt && <Button size="sm" variant="outline" disabled={!live || !config.opted_in || !!busy || send.isPending}
+        onClick={() => send.mutate(false)}>{send.isPending ? 'Queuing…' : action}</Button>}
+      {canResend && <Button size="sm" variant="outline" disabled={!live || !config.opted_in || send.isPending}
+        onClick={() => send.mutate(true)}>{send.isPending ? 'Queuing…' : resendAction}</Button>}
+    </div>
     {send.error && <Failure error={send.error} />}
+    {!!config.events?.length && <details className="contact-consent">
+      <summary>Delivery log ({config.events.length})</summary>
+      <ul className="text-xs grid gap-1 mt-1">
+        {config.events.map((ev, idx) => <li key={`${ev.action}-${ev.at}-${idx}`}>
+          <strong>{eventLabels[ev.action] ?? ev.action}</strong>
+          {ev.reference ? ` · ${ev.reference}` : ''}
+          {' '}<span className="muted">{ev.at.slice(0, 19).replace('T', ' ')}</span>
+        </li>)}
+      </ul>
+    </details>}
     <details className="contact-consent"><summary>{config.opted_in ? 'Record withdrawal' : 'Record buyer opt-in'}</summary>
       <form className="form-stack" onSubmit={(event) => { event.preventDefault(); consent.mutate(!config.opted_in) }}>
         <label htmlFor={`evidence-${config.channel}`}>Evidence reference</label>

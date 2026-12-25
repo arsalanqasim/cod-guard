@@ -1,28 +1,134 @@
-const pwPath=process.env.PLAYWRIGHT_PATH||'playwright-core';
-const {chromium}=require(pwPath);
-const {pathToFileURL}=require('url'),path=require('path'),assert=require('assert/strict');
-(async()=>{const b=await chromium.launch({channel:'chrome'});try{
-const c=await b.newContext({offline:true,viewport:{width:1280,height:720}}),p=await c.newPage();p.setDefaultTimeout(5000);
-const errors=[],net=[];p.on('pageerror',e=>errors.push(e.message));p.on('request',r=>{if(/^https?:/.test(r.url()))net.push(r.url())});
-const presentationURL=pathToFileURL(path.resolve(process.argv[2]||'presentation/cod-guard-walkthrough.html')).href;
-await p.goto(presentationURL);
-await p.getByRole('heading',{name:'Will this parcel get paid for?'}).waitFor();
-assert.equal(p.url(),presentationURL);
-const act=(a,v)=>p.locator('main [data-act="'+a+'"]'+(v==null?'':'[data-value="'+v+'"]')).first().click();
-const chapter=n=>p.getByRole('navigation').getByRole('button',{name:n,exact:true}).click();
-const next=()=>p.locator('#next').click();
-const title=()=>p.locator('main h1').innerText();
-const overflow=[];
-async function layout(){const r=await p.evaluate(()=>({w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight,x:innerWidth,y:innerHeight,ready:[...document.querySelectorAll('main img')].every(i=>i.complete&&i.naturalWidth>0)}));assert(r.ready);if(r.w>r.x||r.h>r.y+2)overflow.push([await title(),r]);}
-await p.evaluate(()=>document.fonts.ready);await layout();
-await chapter('Store setup');await layout();await act('zoom');await p.getByRole('button',{name:'Close screen'}).click();await next();await act('go','1,2');await act('go','1,3');await next();for(const v of ['woo','erp','daraz','import'])await act('source',v);
-await chapter('Dispatch desk');await act('vote','Verify');assert.match(await title(),/flagged/);await layout();await next();for(const v of ['packing','conflicts','team','voice','finance','buyer','muse','recovery','import']){await act('feature',v);await layout()}
-await chapter('WhatsApp');await act('go','3,1');await act('consent','1');await act('consent','2');await act('go','3,2');for(const v of ['review','declined','confirmed']){await act('reply',v);await layout();await act('step','2')}
-await chapter('Confirmation call');await act('go','4,1');await act('go','4,2');await act('key','2');assert.equal(await title(),'Hold / cancel');await chapter('Couriers');await next();assert.match(await title(),/clearance/);await act('clear');await act('link');for(const v of ['delivered','returned','refused']){await act('outcome',v);await layout();await act('step','2')}
-await chapter('Confirmation call');await act('step','2');await act('key','1');assert.equal(await title(),'Ship');
-await chapter('Impact');assert.equal(await p.locator('#cash').innerText(),'PKR 750');await layout();await p.locator('#prevent').press('Home');assert.match(await p.locator('#cashLabel').innerText(),/loss/i);await next();assert.match(await title(),/Evidence/);await layout();await next();assert.match(await title(),/pilot/i);await layout();await p.getByRole('button',{name:'Presenter notes'}).click();await p.keyboard.press('Escape');
-await p.locator('#appBtn').click();const f=p.frameLocator('iframe');await f.getByRole('heading',{name:'Dispatch queue'}).waitFor();await f.getByLabel('Search orders').fill('Everyday');await f.getByRole('button',{name:'#1042'}).waitFor();await f.getByText('Risk signals').click();await f.getByText(/Rules 40 \/ 100 points/).waitFor();await f.getByText('Profit-aware action comparison').click();await f.getByText(/Clarify address/).waitFor();await f.getByLabel('Record buyer reply').fill('Yes, send it.');await f.getByRole('button',{name:'Save buyer reply'}).click();await f.getByText('Customer confirmed the order',{exact:true}).waitFor();await f.getByRole('button',{name:'Ready to pack'}).click();await f.getByRole('button',{name:'#1042'}).waitFor();await f.getByRole('button',{name:'Buyer requests'}).click();await f.getByText('Public store lookup').waitFor();await p.keyboard.press('Escape');await f.getByRole('button',{name:'Finance'}).click();await f.getByText('Order economics').waitFor();await f.getByRole('button',{name:'Loss audit'}).click();await f.locator('a[download="loss-audit.csv"]').waitFor();await f.getByRole('button',{name:'Costs & usage'}).click();await f.getByRole('heading',{name:/Operational health/i}).waitFor();await p.keyboard.press('Escape');await f.getByRole('button',{name:'Connections'}).click();await f.getByRole('button',{name:'Couriers',exact:true}).click();await f.getByText('Forwarded courier events',{exact:true}).waitFor();await p.getByRole('button',{name:'Return to tour'}).click();
-for(const ch of ['Briefing','Store setup','Dispatch desk','WhatsApp','Confirmation call','Couriers','Impact']){await chapter(ch);for(let i=0;i<await p.locator('.step').count();i++){await act('step',String(i));await layout()}}
-await p.setViewportSize({width:375,height:812});for(const ch of ['Briefing','Store setup','Dispatch desk','WhatsApp','Couriers','Impact']){await chapter(ch);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),ch)}
-assert.deepEqual(errors,[]);assert.deepEqual(net,[]);console.log('Passed offline flows and real React sandbox. Layout:',JSON.stringify(overflow));await chapter('Briefing');
-}finally{await b.close()}})().catch(e=>{console.error(e.message);process.exitCode=1})
+const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright-core')
+const {pathToFileURL}=require('node:url'),path=require('node:path'),assert=require('node:assert/strict')
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome'})
+ try{
+ const p=await browser.newPage({offline:true,viewport:{width:1280,height:720}})
+ p.setDefaultTimeout(5000)
+ const errors=[],external=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,180))})
+ p.on('request',r=>{if(/^https?:/.test(r.url()))external.push(r.url())})
+ await p.goto(pathToFileURL(path.resolve(process.argv[2]||'presentation/cod-guard-walkthrough.html')).href)
+ const click=(a,v)=>p.locator('[data-do="'+a+'"]'+(v===undefined?'':'[data-value="'+v+'"]')).first().click()
+ const key=k=>p.keyboard.press(k),body=()=>p.locator('body').innerText()
+ const go=i=>p.evaluate(i=>{render(i);finish()},i)
+ const current=()=>p.evaluate(()=>index)
+ await p.evaluate(()=>document.fonts.ready)
+ assert.equal(await p.evaluate(()=>scenes.reduce((s,x)=>s+x[1],0)),900)
+ assert.equal(await p.locator('audio,video').count(),0)
+ for(const [width,height] of [[375,812],[390,844],[820,1180],[1024,768],[1366,768],[1920,1080],[1280,720]]){
+  await p.setViewportSize({width,height})
+  const problems=await p.evaluate(()=>{
+   const results=[]
+   scenes.forEach((scene,i)=>{
+    render(i);finish()
+    const stage=document.querySelector('.stage'),content=stage.firstElementChild
+    if(!topics[scene[7]]||document.body.scrollWidth>innerWidth+2||
+      (innerWidth>900&&document.body.scrollHeight>innerHeight+2)||
+      (content.tagName!=='svg'&&stage.querySelector('figcaption').offsetTop+1<content.offsetTop+content.offsetHeight))
+     results.push([i,document.body.scrollWidth,document.body.scrollHeight])
+   })
+   return results
+  })
+  assert.deepEqual(problems,[],width+'px layout '+JSON.stringify(problems))
+ }
+ console.log('18 scenes, 900 seconds, seven viewport sizes')
+ await p.evaluate(async()=>Promise.all(Object.values(images).map(({src})=>{const i=new Image();i.src=src;return i.decode()})))
+ await go(0);await key('ArrowRight');assert.equal(await current(),1);assert.match(await body(),/One checkout/)
+ await key('ArrowLeft');assert.equal(await current(),0)
+ await key('m');await p.locator('.index button').nth(1).click();await click('store')
+ for(const k of ['shopify','authorize','synced','woo','erp','import']){
+  await click('storeShot',k);await p.locator('#setupShot').evaluate(i=>i.decode())
+ }
+ await key('Escape');await key('ArrowRight');await click('zoom','current')
+ await key('Escape');await click('vote','Verify first');assert.equal(await current(),3)
+ await click('ahmed')
+ for(let n=0;n<3;n++){await click('ahmedReply',n);assert((await p.locator('#ahmedResult').innerText()).length>20)}
+ await key('Escape')
+ await go(4)
+ const initial=await p.locator('#advice .row').first().innerText()
+ await p.locator('#freight').press('End')
+ assert.notEqual(await p.locator('#advice .row').first().innerText(),initial)
+ await p.evaluate(()=>render(5));await p.waitForSelector('#buyer .bubble')
+ await key('Space');const at=await p.evaluate(()=>elapsed)
+ await p.waitForTimeout(450);assert.equal(await p.evaluate(()=>elapsed),at)
+ await key('Space');await key('n');assert(await p.locator('dialog').isVisible());await key('Escape')
+ await key('r');await key('s');assert.match(await body(),/20% discount/)
+ await click('zoom','deliverylog');await key('Escape')
+ await key('ArrowRight');await key('s');await click('reject')
+ await key('s');assert.match(await body(),/Nothing sent/)
+ await click('restore');await key('ArrowRight');await p.locator('dialog [data-do=approve]').click()
+ assert.equal(await current(),7);await key('s')
+ assert.match(await body(),/will dispatch it soon/)
+ await go(8);await click('call');await click('digit',1);assert.match(await body(),/Buyer confirmed/)
+ await click('digit',2);assert.match(await body(),/Dispatch is held/);await key('Escape')
+ await go(10);await click('outcomes')
+ for(let k=0;k<3;k++)await click('outcome',k)
+ await key('Escape')
+ await go(11);await click('case');for(let k=1;k<=3;k++)await click('case',k)
+ assert.match(await body(),/Reopened/);await key('Escape')
+ await go(12);await click('audit');assert.match(await body(),/4,900/);await key('Escape')
+ await go(13);assert.match(await body(),/3,750/)
+ await p.locator('#miss').evaluate(el=>{el.value=11;el.dispatchEvent(new Event('input',{bubbles:true}))})
+ assert.match(await p.locator('#savings').innerText(),/Potential loss\s*PKR 100/)
+ await key('d')
+ for(const k of await p.evaluate(()=>Object.keys(topics))){
+  await p.locator('.library aside').getByText(k,{exact:true}).click()
+  assert.equal(await p.locator('.selected').innerText(),k)
+  await p.locator('details').last().locator('summary').click()
+ }
+ await key('Escape');assert.equal(await current(),13);assert.equal(await p.inputValue('#miss'),'11')
+ await key('f');await p.waitForFunction(()=>!!document.fullscreenElement);await key('f')
+ await p.waitForFunction(()=>!document.fullscreenElement)
+ console.log('Branching, controls, deep dives and both calculators passed')
+ await go(17);assert.equal(await p.locator('.matrix tbody tr').count(),7)
+ assert.equal(await p.locator('.matrix tbody td:nth-child(2) .yes').count(),6)
+ await click('next');assert.equal(await current(),0)
+ await click('app');await p.waitForTimeout(500)
+ const f=p.frameLocator('iframe'),btn=name=>f.getByRole('button',{name,exact:true}).click()
+ await f.getByLabel('Search orders').fill('Everyday')
+ await btn('#1042');await f.getByText('Risk signals',{exact:true}).click()
+ await f.getByText(/Rules 40/).waitFor()
+ await f.getByText('Profit-aware action comparison').click()
+ await f.getByText('Address clarification',{exact:true}).first().waitFor()
+ await f.getByText('Delivery log (8)').click()
+ await f.getByText(/Auto Q&A held/).waitFor()
+ await f.getByLabel('Record buyer reply').fill('Ji, mera order confirm kar dein.')
+ await btn('Save buyer reply')
+ await f.getByText('Check a corrected address').click()
+ await f.getByLabel('Address in Lahore').fill('House 12 Street 5, near the mosque, Lahore')
+ await f.getByLabel(/I saved this address/).check()
+ await btn('Check address');await f.getByText('Customer confirmed the order',{exact:true}).waitFor()
+ await btn('Ready to pack');await f.getByRole('button',{name:'#1042'}).waitFor()
+ await btn('Buyer requests');await f.getByText('Public store lookup').waitFor()
+ await key('Escape');await btn('Finance')
+ await f.locator('a[download="statement.csv"]').click()
+ await f.getByText('Rs 1,800',{exact:true}).first().waitFor()
+ await btn('Loss audit');await f.locator('a[download="loss-audit.csv"]').click()
+ await f.getByText('Rs 4,900',{exact:true}).first().waitFor()
+ await btn('Costs & usage');await f.getByText(/Operational health/).waitFor()
+ assert.doesNotMatch(await f.locator('body').innerText(),/subscription|Starter|Professional/)
+ await key('Escape');await btn('Connections');await btn('Couriers')
+ await f.getByText('Forwarded courier events',{exact:true}).waitFor()
+ await key('Escape');await click('close')
+ await click('app');await f.getByText('Delivery log (8)').waitFor({state:'attached'})
+ await click('close')
+ if(process.env.REHEARSE){
+  await p.evaluate(()=>render(5))
+  for(const n of [5,6,7]){
+   if(n===6)await key('ArrowRight')
+   if(n===7)await click('approve')
+   await p.waitForFunction(()=>document.getElementById('pause').disabled,null,{timeout:23000})
+   assert.equal(await current(),n)
+   assert.equal(await p.locator('.typing').count(),0)
+   assert.equal(await p.locator('.bubble').count(),[4,5,8][n-5])
+  }
+  console.log('Timed WhatsApp → Muse → buyer exchange passed')
+ }
+ await p.emulateMedia({reducedMotion:'reduce'});await p.evaluate(()=>render(6))
+ assert(await p.locator('#approve').isEnabled())
+ assert.deepEqual(external,[]);assert.deepEqual(errors,[])
+ console.log('Portal, sample reports, reset, reduced motion, zero network and zero console errors passed')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

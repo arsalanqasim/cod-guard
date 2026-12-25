@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import html
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -30,6 +31,7 @@ from shopify_routes import ORDER_TOPICS, Shop, parse_order
 
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 DOMAIN = re.compile(r"[a-z0-9][a-z0-9-]{0,61}\.myshopify\.com")
 STATE = re.compile(r"([A-Za-z0-9_-]{1,64})\.([a-f0-9]{32})\.([A-Za-z0-9_-]{43})")
 SCOPES = "read_orders,write_merchant_managed_fulfillment_orders,write_third_party_fulfillment_orders"
@@ -109,9 +111,14 @@ def _token(shop, fields):
                               timeout=10, follow_redirects=False)
         response.raise_for_status()
         data = response.json()
-        return {"access_token": data["access_token"], "refresh_token": data["refresh_token"],
-                "expires_at": int(time()) + int(data["expires_in"])}
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        access = data["access_token"]
+        if data.get("refresh_token") and data.get("expires_in") is not None:
+            return {"access_token": access, "refresh_token": data["refresh_token"],
+                    "expires_at": int(time()) + int(data["expires_in"])}
+        return {"access_token": access, "refresh_token": None, "expires_at": None}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        log.warning("Shopify token exchange failed for %s: %s (status=%s)",
+                    shop, type(exc).__name__, getattr(getattr(exc, "response", None), "status_code", None))
         raise RuntimeError("Shopify token exchange failed") from None
 
 
@@ -302,10 +309,64 @@ async def webhook(shop: str, callback_token: str, request: Request):
                 db.execute("UPDATE merchant_connectors SET active=false WHERE tenant_id=? AND id=?", (tenant, shop))
                 settings.update_credentials(db, tenant, shop, {})
             return 0
+        payload_doc = json.loads(raw)
         snapshot = parse_order(Shop(shop, tenant, secret, cfg["cod_gateway"], cfg["protected_fields"]),
-                               json.loads(raw), topic)
-        return ingest(service.STATE_PATH, (tenant, "SHOPIFY", shop), [snapshot] if snapshot else [],
-                      "shopify", webhook=True)
+                               payload_doc, topic)
+        if snapshot and snapshot.status == "open" and cfg.get("protected_fields"):
+            details = snapshot.details
+            if (not details.get("city") or not details.get("phone")
+                    or details.get("customer_name") == "Name unavailable"):
+                try:
+                    if _refresh(tenant, shop):
+                        with connect(service.STATE_PATH, tenant_id=tenant) as db2:
+                            shop_row = settings.read(db2, tenant, shop, "shopify")
+                        gql = httpx.post(
+                            f"https://{shop}/admin/api/{API_VERSION}/graphql.json",
+                            headers={"X-Shopify-Access-Token": shop_row["credentials"]["access_token"]},
+                            json={"query": """query($id:ID!) {
+                                order(id:$id) {
+                                    name
+                                    shippingAddress { city phone }
+                                    billingAddress { city phone }
+                                }
+                            }""", "variables": {"id": f"gid://shopify/Order/{snapshot.external_id}"}},
+                            timeout=8, follow_redirects=False,
+                        ).json().get("data") or {}
+                        gql_order = gql.get("order") or {}
+                        ship_g = gql_order.get("shippingAddress") or {}
+                        bill_g = gql_order.get("billingAddress") or {}
+                        if not details.get("city"):
+                            city_val = (ship_g.get("city") or bill_g.get("city") or "").strip()[:100]
+                            if city_val:
+                                details["city"] = city_val
+                        if not details.get("phone"):
+                            ph_val = (ship_g.get("phone") or bill_g.get("phone") or "").strip()
+                            if re.fullmatch(r"\+?[0-9][0-9 ()-]{2,39}", ph_val):
+                                details["phone"] = ph_val
+                        if details.get("customer_name") == "Name unavailable" and gql_order.get("name"):
+                            details["customer_name"] = f"Shopify Order {str(gql_order['name']).strip()[:40]}"
+                except Exception as exc:
+                    log.warning("Shopify GraphQL enrichment skipped for %s/%s: %s",
+                                shop, snapshot.external_id, type(exc).__name__)
+        imported = ingest(service.STATE_PATH, (tenant, "SHOPIFY", shop), [snapshot] if snapshot else [],
+                          "shopify", webhook=True)
+        if imported > 0 and snapshot and snapshot.status == "open":
+            try:
+                import merchant_verification
+                with connect(service.STATE_PATH, tenant_id=tenant) as db3:
+                    linked = db3.execute("""SELECT order_id FROM external_orders
+                        WHERE tenant_id=? AND channel='SHOPIFY' AND account=? AND external_id=?""",
+                                         (tenant, shop, snapshot.external_id)).fetchone()
+                if linked:
+                    sms_state = ((payload_doc.get("customer") or {}).get("sms_marketing_consent") or {}).get("state")
+                    merchant_verification.auto_trigger_for_order(
+                        tenant, linked["order_id"], actor="shopify-webhook",
+                        sms_opted_in=(sms_state == "subscribed"),
+                    )
+            except Exception as exc:
+                log.warning("Auto WhatsApp verification skipped for %s/%s: %s",
+                            shop, snapshot.external_id, type(exc).__name__)
+        return imported
     try:
         return {"imported": await run_in_threadpool(handle)}
     except (ValueError, TypeError, RecursionError):
@@ -332,7 +393,7 @@ def _refresh(tenant, shop):
         except KeyError:
             return False
         cfg = row["credentials"]
-        if cfg["expires_at"] <= time() + 60:
+        if cfg.get("refresh_token") and cfg.get("expires_at") is not None and cfg["expires_at"] <= time() + 60:
             cfg.update(_token(shop, {"grant_type": "refresh_token", "refresh_token": cfg["refresh_token"]}))
             # Commit the rotated refresh token before any further provider operations.
             settings.update_credentials(db, tenant, shop, cfg)

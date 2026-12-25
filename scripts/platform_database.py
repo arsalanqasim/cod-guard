@@ -100,7 +100,7 @@ _INTEGRATION_SCHEMA = (
         tenant_id TEXT NOT NULL REFERENCES merchant_accounts(id), id TEXT NOT NULL,
         order_id TEXT NOT NULL, channel TEXT NOT NULL, connector_id TEXT NOT NULL, actor TEXT NOT NULL,
         recipient BYTEA NOT NULL, expected_revision BIGINT NOT NULL, status TEXT NOT NULL,
-        provider_id TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL,
+        provider_id TEXT, delivery_status TEXT, provider_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL,
         PRIMARY KEY (tenant_id,id), FOREIGN KEY (tenant_id,order_id) REFERENCES orders(tenant_id,order_id),
         UNIQUE(tenant_id,order_id,channel,expected_revision), UNIQUE(tenant_id,channel,provider_id))""",
     """CREATE TABLE merchant_shipments (
@@ -238,6 +238,8 @@ def migrate(db, runtime_role):
         _tenant_policy(db, "merchant_cost_profiles", f"tenant_id = {current_tenant}")
     if previous < _VERSION:
         db.execute("UPDATE cod_guard.schema_version SET version = %s", (_VERSION,))
+    db.execute("ALTER TABLE cod_guard.merchant_verification_attempts ADD COLUMN IF NOT EXISTS delivery_status TEXT")
+    db.execute("ALTER TABLE cod_guard.merchant_verification_attempts ADD COLUMN IF NOT EXISTS provider_error TEXT")
     db.execute(sql.SQL("GRANT USAGE ON SCHEMA cod_guard TO {}").format(role))
     db.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA cod_guard TO {}").format(role))
     db.execute(sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA cod_guard TO {}").format(role))

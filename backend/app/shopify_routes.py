@@ -112,28 +112,41 @@ def parse_order(shop, payload, topic):
     if payload.get("fulfillment_status") is not None or payload.get("closed_at") is not None:
         return StorefrontSnapshot(str(external_id), CLOSED, updated_at)
     shipping = (payload.get("shipping_address") or {}) if shop.allow_protected_fields else {}
+    billing = (payload.get("billing_address") or {}) if shop.allow_protected_fields else {}
     items = payload.get("line_items") or []
-    if not isinstance(shipping, dict) or not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+    if (not isinstance(shipping, dict) or not isinstance(billing, dict)
+            or not isinstance(items, list) or any(not isinstance(item, dict) for item in items)):
         raise ValueError("Invalid Shopify order fields")
-    phone = _text(shipping.get("phone") or (payload.get("phone") if shop.allow_protected_fields else None))
+    def _addr_field(primary, secondary):
+        return _text(shipping.get(primary)) or (_text(shipping.get(secondary)) if secondary else "") or _text(billing.get(primary)) or (_text(billing.get(secondary)) if secondary else "")
+    phone = _text(shipping.get("phone") or billing.get("phone") or (payload.get("phone") if shop.allow_protected_fields else None))
     if not re.fullmatch(r"\+?[0-9][0-9 ()-]{2,39}", phone):
         phone = ""
-    address = " ".join(_text(shipping.get(key)) for key in ("address1", "address2"))
+    address = " ".join(_text(shipping.get(key)) for key in ("address1", "address2")).strip()
+    if not address:
+        address = " ".join(_text(billing.get(key)) for key in ("address1", "address2")).strip()
     flags = {}
     if payload.get("total_price") not in (None, ""):
         flags["amount_pkr"] = payload["total_price"]
-    if address.strip():
+    if address:
         flags["address_words"] = len(address.split())
     amounts = [item.get("quantity") for item in items]
     if amounts and all(type(amount) is int and 0 < amount <= 100_000 for amount in amounts):
         flags["items_count"] = sum(amounts)
-    city = _text(shipping.get("city"))[:100]
+    city = _addr_field("city", None)[:100]
+    customer_name = _addr_field("name", None)
+    if not customer_name:
+        first = _addr_field("first_name", None)
+        last = _addr_field("last_name", None)
+        customer_name = " ".join(part for part in (first, last) if part)
+    if not customer_name and shop.allow_protected_fields and _text(payload.get("name"), 40):
+        customer_name = f"Shopify Order {_text(payload.get('name'), 40)}"
     return StorefrontSnapshot(str(external_id), OPEN, updated_at, {
-        "customer_name": _text(shipping.get("name")) or "Name unavailable",
+        "customer_name": customer_name or "Name unavailable",
         "product": ", ".join(filter(None, (_text(item.get("title")) for item in items)))[:200] or "Items unavailable",
         "city": city, "phone": phone, **validate_features(flags),
         **checkout_features(phone, address, payload.get("created_at")),
-        "address_issues": classify_address(address, city) if address.strip() else None,
+        "address_issues": classify_address(address, city) if address else None,
         **_traffic(payload),
     })
 

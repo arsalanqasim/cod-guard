@@ -159,6 +159,18 @@ class CloudTransport:
                 response = client.request(method, url, headers={"Authorization": f"Bearer {self.account.token}"},
                                           params=params, json=payload)
             return response.raise_for_status().json()
+        except httpx.HTTPStatusError as exc:
+            summary = ""
+            try:
+                err = exc.response.json().get("error") or {}
+                code = err.get("code")
+                subcode = err.get("error_subcode")
+                message = str(err.get("message") or "").strip()
+                tag = f"{code}/{subcode}" if subcode else str(code or exc.response.status_code)
+                summary = f"Meta Cloud API error {tag}: {message}" if message else f"Meta Cloud API error {tag}"
+            except (ValueError, AttributeError, TypeError):
+                summary = f"Meta Cloud API HTTP {exc.response.status_code}"
+            raise CloudError(summary[:220]) from None
         except (httpx.HTTPError, ValueError):
             raise CloudError("Meta Cloud API did not complete the request; check account and delivery status") from None
 
@@ -187,6 +199,29 @@ class CloudTransport:
         response = self.request("POST", f"{self.account.phone_number_id}/messages", payload={
             "messaging_product": "whatsapp", "to": phone, "type": "template", "biz_opaque_callback_data": attempt,
             "template": {"name": template, "language": {"code": "en_US"}, "components": components},
+        })
+        try:
+            message_id = response["messages"][0]["id"]
+            if not isinstance(message_id, str) or not message_id or len(message_id) > 256:
+                raise ValueError
+            return message_id
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise CloudError("Meta did not return a WhatsApp message ID; do not resend blindly") from None
+
+    def send_interactive_buttons(self, order_id, phone, attempt):
+        body_text = TEMPLATE_BODY.replace("{{1}}", str(order_id))
+        buttons = [
+            {"type": "reply", "reply": {"id": _button(self.account, attempt, action), "title": label}}
+            for action, label in BUTTONS.items()
+        ]
+        response = self.request("POST", f"{self.account.phone_number_id}/messages", payload={
+            "messaging_product": "whatsapp", "to": phone, "type": "interactive",
+            "biz_opaque_callback_data": attempt,
+            "interactive": {
+                "type": "button",
+                "body": {"text": body_text},
+                "action": {"buttons": buttons},
+            },
         })
         try:
             message_id = response["messages"][0]["id"]

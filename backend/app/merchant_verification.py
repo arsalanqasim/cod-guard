@@ -1,7 +1,9 @@
 """Consent-bound outbound WhatsApp and Urdu keypad verification."""
 import base64
+import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 from secrets import token_urlsafe
@@ -31,8 +33,25 @@ from verification import VOICE_LIMIT_BYTES, transcribe_voice_note
 
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 WA, CALLS = "whatsapp", "calls"
 ACTIONABLE = ("submitting", "accepted", "unconfirmed", "waiting_review")
+RETRYABLE = ("unconfirmed", "failed", "expired", "cancelled", "waiting_review", "accepted")
+_KEEP = object()
+_ACCOUNT_FIELDS = ("waba_id", "phone_number_id", "template_id", "token", "app_secret",
+                   "verify_token", "signing_key", "api_version", "business_verified")
+_VERIFICATION_EVENTS = (
+    "contact_queued", "contact_accepted", "contact_failed", "contact_resent",
+    "whatsapp_sent", "whatsapp_delivered", "whatsapp_read", "whatsapp_failed",
+    "whatsapp_inbound_received", "auto_qa_replied", "auto_qa_blocked", "auto_qa_failed",
+    "whatsapp_ack_sent", "whatsapp_ack_delivered", "whatsapp_ack_read", "whatsapp_ack_failed",
+    "whatsapp_ack_blocked",
+    "contact_opt_in", "contact_opt_out",
+)
+
+
+def _account(tenant, cfg):
+    return cloud.Account(tenant_id=tenant, **{k: cfg[k] for k in _ACCOUNT_FIELDS if k in cfg})
 
 
 def enabled():
@@ -172,27 +191,42 @@ def record_consent(order_id: str, channel: str, body: Consent, operator: Operato
 def status(order_id: str, operator: Operator = Depends(require_operator)):
     require_platform()
     tenant = operator.tenant_id
+    mode = "live" if enabled() else "simulated"
     with connect(service.STATE_PATH, tenant_id=tenant) as db:
         try:
             _, _, phone = _order(db, tenant, order_id)
         except KeyError:
             raise HTTPException(404, "Order not found") from None
         except ValueError:
-            return {"channels": [], "live_enabled": enabled()}
+            return {"channels": [], "live_enabled": enabled(), "mode": mode}
         channels = {row["kind"] for row in db.execute("""SELECT kind FROM merchant_connectors
             WHERE tenant_id=? AND active AND kind IN ('whatsapp','calls')""", (tenant,))}
+        event_slots = ",".join("?" for _ in _VERIFICATION_EVENTS)
+        events = [dict(row) for row in db.execute(f"""SELECT action,reference,at,actor FROM audit_events
+            WHERE tenant_id=? AND order_id=? AND action IN ({event_slots}) ORDER BY id DESC LIMIT 10""",
+                                                  (tenant, order_id, *_VERIFICATION_EVENTS)).fetchall()]
         result = []
         for channel in sorted(channels):
-            attempt = db.execute("""SELECT id,status,created_at FROM merchant_verification_attempts
+            recipient = _recipient(tenant, phone)
+            consent_row = db.execute("""SELECT opted_in,evidence,changed_at FROM merchant_contact_consent
+                WHERE tenant_id=? AND channel=? AND recipient=?""", (tenant, channel, recipient)).fetchone()
+            attempt = db.execute("""SELECT id,status,delivery_status,provider_id,provider_error,created_at
+                FROM merchant_verification_attempts
                 WHERE tenant_id=? AND order_id=? AND channel=? ORDER BY created_at DESC LIMIT 1""",
                                  (tenant, order_id, channel)).fetchone()
-            result.append({"channel": channel, "opted_in": _permitted(db, tenant, channel, _recipient(tenant, phone)),
-                           "attempt": dict(attempt) if attempt else None})
-    return {"channels": result, "live_enabled": enabled()}
+            result.append({
+                "channel": channel,
+                "opted_in": bool(consent_row and consent_row["opted_in"]),
+                "consent_source": consent_row["evidence"] if consent_row else None,
+                "consent_at": consent_row["changed_at"] if consent_row else None,
+                "attempt": dict(attempt) if attempt else None,
+                "events": events,
+            })
+    return {"channels": result, "live_enabled": enabled(), "mode": mode}
 
 
 @router.post("/merchant/orders/{order_id}/verification/{channel}", status_code=202)
-def dispatch(order_id: str, channel: str, operator: Operator = Depends(write_operator)):
+def dispatch(order_id: str, channel: str, resend: bool = False, operator: Operator = Depends(write_operator)):
     require_platform()
     channel = _channel(channel)
     if not enabled():
@@ -214,16 +248,24 @@ def dispatch(order_id: str, channel: str, operator: Operator = Depends(write_ope
             raise HTTPException(409, "This order does not need automated verification")
         if not _permitted(db, tenant, channel, recipient):
             raise HTTPException(409, "Record the buyer’s opt-in before contacting them")
-        return _queue_attempt(db, tenant, order_id, channel, recipient, assessment["decision_revision"] or 0,
-                              operator.actor)
+        revision = assessment["decision_revision"] or 0
+        if resend:
+            existing = db.execute("""SELECT id,status FROM merchant_verification_attempts
+                WHERE tenant_id=? AND order_id=? AND channel=? AND expected_revision=?""",
+                                  (tenant, order_id, channel, revision)).fetchone()
+            if existing and existing["status"] in RETRYABLE:
+                db.execute("DELETE FROM merchant_verification_attempts WHERE tenant_id=? AND id=?",
+                           (tenant, existing["id"]))
+                audit(db, tenant, operator.actor, "contact_resent", order_id=order_id, reference=channel)
+        return _queue_attempt(db, tenant, order_id, channel, recipient, revision, operator.actor)
 
 
 def _queue_attempt(db, tenant, order_id, channel, recipient, revision, actor):
     attempt = uuid4().hex
     ttl = "24 hours" if channel == WA else "15 minutes"
     inserted = db.execute("""INSERT INTO merchant_verification_attempts
-        (tenant_id,id,order_id,channel,connector_id,actor,recipient,expected_revision,status,expires_at)
-        VALUES (?,?,?,?,?,?,?,?,'queued',now()+CAST(? AS interval))
+        (tenant_id,id,order_id,channel,connector_id,actor,recipient,expected_revision,status,delivery_status,expires_at)
+        VALUES (?,?,?,?,?,?,?,?,'queued','queued',now()+CAST(? AS interval))
         ON CONFLICT (tenant_id,order_id,channel,expected_revision) DO NOTHING""",
                           (tenant, attempt, order_id, channel, channel, actor, recipient, revision, ttl)).rowcount
     if not inserted:
@@ -233,6 +275,34 @@ def _queue_attempt(db, tenant, order_id, channel, recipient, revision, actor):
     enqueue(db, tenant, "buyer_contact", attempt, {"attempt": attempt})
     audit(db, tenant, actor, "contact_queued", order_id=order_id, reference=channel)
     return {"id": attempt, "status": "queued"}
+
+
+def auto_trigger_for_order(tenant, order_id, *, actor="shopify-webhook", sms_opted_in=False):
+    if not enabled():
+        return None
+    with write(service.STATE_PATH, tenant_id=tenant) as db:
+        try:
+            cfg = _config(db, tenant, WA)
+        except KeyError:
+            return None
+        try:
+            order, assessment, phone = _order(db, tenant, order_id)
+        except (KeyError, ValueError):
+            return None
+        if (not _is_open(order, assessment) or assessment["verified"]
+                or assessment["decision"] == "SHIP"):
+            return None
+        recipient = _recipient(tenant, phone)
+        consent_row = db.execute("""SELECT opted_in FROM merchant_contact_consent
+            WHERE tenant_id=? AND channel=? AND recipient=?""", (tenant, WA, recipient)).fetchone()
+        if consent_row is None:
+            if sms_opted_in:
+                _consent(db, tenant, WA, recipient, True, "shopify_sms_marketing_consent", actor)
+            elif cfg.get("auto_opt_in_cod_checkout"):
+                _consent(db, tenant, WA, recipient, True, "shopify_checkout_cod_order", actor)
+        if not _permitted(db, tenant, WA, recipient):
+            return None
+        return _queue_attempt(db, tenant, order_id, WA, recipient, assessment["decision_revision"] or 0, actor)
 
 
 def _attempt(db, tenant, attempt):
@@ -253,9 +323,15 @@ def _valid(db, tenant, attempt, phone=None):
     return order, current_phone
 
 
-def _change(db, tenant, attempt, status, provider=None):
-    db.execute("""UPDATE merchant_verification_attempts SET status=?,provider_id=COALESCE(provider_id,?)
-        WHERE tenant_id=? AND id=?""", (status, provider, tenant, attempt))
+def _change(db, tenant, attempt, status, provider=None, *, delivery_status=None, provider_error=_KEEP):
+    if provider_error is _KEEP:
+        db.execute("""UPDATE merchant_verification_attempts
+            SET status=?,provider_id=COALESCE(provider_id,?),delivery_status=COALESCE(?,delivery_status)
+            WHERE tenant_id=? AND id=?""", (status, provider, delivery_status, tenant, attempt))
+    else:
+        db.execute("""UPDATE merchant_verification_attempts
+            SET status=?,provider_id=COALESCE(provider_id,?),delivery_status=COALESCE(?,delivery_status),provider_error=?
+            WHERE tenant_id=? AND id=?""", (status, provider, delivery_status, provider_error, tenant, attempt))
 
 
 def send(tenant, payload):
@@ -265,34 +341,54 @@ def send(tenant, payload):
         if not attempt or attempt["status"] not in ("queued", "submitting"):
             return
         if attempt["status"] == "submitting":
-            _change(db, tenant, attempt_id, "unconfirmed")
+            _change(db, tenant, attempt_id, "unconfirmed", delivery_status="failed",
+                    provider_error="Worker restarted during submission; provider acceptance unconfirmed.")
             return
         if not enabled() or not _valid(db, tenant, attempt):
-            _change(db, tenant, attempt_id, "cancelled")
+            _change(db, tenant, attempt_id, "cancelled", delivery_status="cancelled")
             return
-        _change(db, tenant, attempt_id, "submitting")
+        _change(db, tenant, attempt_id, "submitting", delivery_status="submitting", provider_error=None)
     with write(service.STATE_PATH, tenant_id=tenant) as db:
         attempt = _attempt(db, tenant, attempt_id)
         if attempt["status"] != "submitting":
             return
         validated = _valid(db, tenant, attempt)
         if not enabled() or not validated:
-            _change(db, tenant, attempt_id, "cancelled")
+            _change(db, tenant, attempt_id, "cancelled", delivery_status="cancelled")
             return
         order, phone = validated
+        order_ref = order["source_order_id"] or order["order_id"]
         try:
             cfg = _config(db, tenant, attempt["channel"])
             if attempt["channel"] == WA:
-                sender = cloud.CloudTransport(cloud.Account(tenant_id=tenant, **cfg))
-                template = sender.verify_template()
-                provider_id = sender.send(order["source_order_id"] or order["order_id"], phone, template, attempt_id)
+                sender = cloud.CloudTransport(_account(tenant, cfg))
+                try:
+                    template = sender.verify_template()
+                except cloud.CloudError as tpl_exc:
+                    msg = str(tpl_exc).casefold()
+                    if cfg.get("allow_interactive_fallback") and any(
+                        kw in msg for kw in ("approved", "differs", "utility", "not exist", "error 100")
+                    ):
+                        log.warning("WhatsApp template unavailable for %s; trying interactive buttons (%s)",
+                                    order["order_id"], str(tpl_exc)[:160])
+                        provider_id = sender.send_interactive_buttons(order_ref, phone, attempt_id)
+                    else:
+                        raise
+                else:
+                    provider_id = sender.send(order_ref, phone, template, attempt_id)
             else:
                 provider_id = _call(tenant, attempt_id, cfg, phone)
-        except (cloud.CloudError, httpx.HTTPError, ValueError, KeyError, RuntimeError):
+        except (cloud.CloudError, httpx.HTTPError, ValueError, KeyError, RuntimeError) as exc:
+            err = str(exc).strip()[:240] or type(exc).__name__
+            log.warning("Verification send failed for order=%s channel=%s: %s",
+                        order["order_id"], attempt["channel"], err)
             # Provider acceptance is uncertain after a transport error. Never submit a second contact.
-            _change(db, tenant, attempt_id, "unconfirmed")
+            _change(db, tenant, attempt_id, "unconfirmed", delivery_status="failed", provider_error=err)
+            audit(db, tenant, "verification-worker", "contact_failed", order_id=order["order_id"], reference=err[:120])
             return
-        _change(db, tenant, attempt_id, "accepted", provider_id)
+        _change(db, tenant, attempt_id, "accepted", provider_id, delivery_status="accepted", provider_error=None)
+        audit(db, tenant, "verification-worker", "contact_accepted", order_id=order["order_id"],
+              reference=provider_id[:64])
 
 
 def _call_base(tenant, attempt):
@@ -335,6 +431,10 @@ def _apply(db, tenant, attempt, text, intent, source, phone=None):
     with update_state(db, tenant, (order["order_id"],)) as state:
         service.apply_verification(state, order, text, intent, source, "verification-worker")
     _change(db, tenant, attempt["id"], {"CONFIRM": "confirmed", "DENY": "denied"}.get(intent, "waiting_review"))
+    if attempt["channel"] == WA and intent in ("CONFIRM", "DENY"):
+        decision = "SHIP" if intent == "CONFIRM" else "HOLD_CANCEL"
+        enqueue(db, tenant, "buyer_decision_ack", f"ack:{attempt['id']}:{intent}",
+                {"order_id": order["order_id"], "decision": decision, "intent": intent, "attempt_id": attempt["id"]})
 
 
 @router.post("/providers/calls/{tenant}/{attempt_id}/{action}")
@@ -381,7 +481,7 @@ async def call_callback(tenant: str, attempt_id: str, action: str, request: Requ
 def _wa(tenant):
     try:
         with connect(service.STATE_PATH, tenant_id=tenant) as db:
-            return cloud.Account(tenant_id=tenant, **_config(db, tenant, WA))
+            return _account(tenant, _config(db, tenant, WA))
     except KeyError:
         raise HTTPException(404, "WhatsApp sender not found") from None
 
@@ -418,15 +518,45 @@ def _wa_messages(tenant, account, payload):
 def _wa_status(db, tenant, event):
     phone = normalize_phone(event.get("recipient_id"))
     provider = event.get("id")
+    ev_status = event.get("status")
     if (not phone or not isinstance(provider, str) or not 1 <= len(provider) <= 256
-            or event.get("status") not in ("sent", "delivered", "read", "failed")):
+            or ev_status not in ("sent", "delivered", "read", "failed")):
         return
-    db.execute("""UPDATE merchant_verification_attempts SET provider_id=COALESCE(provider_id,?),
+    err_text = None
+    if ev_status == "failed":
+        errs = event.get("errors") or []
+        if isinstance(errs, list) and errs and isinstance(errs[0], dict):
+            code = errs[0].get("code")
+            title = str(errs[0].get("title") or errs[0].get("message") or "Delivery failed").strip()
+            err_text = f"{code}: {title}"[:240] if code is not None else title[:240]
+        else:
+            err_text = "WhatsApp delivery failed"
+    row = db.execute("""UPDATE merchant_verification_attempts SET provider_id=COALESCE(provider_id,?),
+        delivery_status=?,
+        provider_error=CASE WHEN ?='failed' THEN ? ELSE provider_error END,
         status=CASE WHEN ?='failed' THEN 'waiting_review' WHEN status='unconfirmed' THEN 'accepted' ELSE status END
         WHERE tenant_id=? AND channel='whatsapp' AND recipient=? AND (provider_id=? OR
-        (provider_id IS NULL AND id=?)) AND status IN ('submitting','accepted','unconfirmed')""",
-               (provider, event.get("status"), tenant, _recipient(tenant, phone), provider,
-                event.get("biz_opaque_callback_data", "")))
+        (provider_id IS NULL AND id=?)) AND status IN ('submitting','accepted','unconfirmed','waiting_review','confirmed','denied')
+        RETURNING order_id""",
+                     (provider, ev_status, ev_status, err_text, ev_status, tenant,
+                      _recipient(tenant, phone), provider, event.get("biz_opaque_callback_data", ""))).fetchone()
+    if row:
+        audit(db, tenant, "whatsapp", f"whatsapp_{ev_status}", order_id=row["order_id"],
+              reference=(err_text or provider)[:120])
+        return
+    match = db.execute("""SELECT order_id, action FROM audit_events
+        WHERE tenant_id=? AND action IN ('whatsapp_ack_sent', 'auto_qa_replied') AND reference=?
+        ORDER BY id DESC LIMIT 1""", (tenant, f"sent:{provider}")).fetchone()
+    if match:
+        if ev_status == "sent" and match["action"] == "whatsapp_ack_sent":
+            return
+        prefix = "whatsapp_ack_" if match["action"] == "whatsapp_ack_sent" else "auto_qa_"
+        ack_action = prefix + ev_status
+        ack_ref = (f"{err_text} | {provider}" if err_text else provider)[:120]
+        if not db.execute("""SELECT 1 FROM audit_events
+            WHERE tenant_id=? AND order_id=? AND action=? AND reference=?""",
+                          (tenant, match["order_id"], ack_action, ack_ref)).fetchone():
+            audit(db, tenant, "whatsapp", ack_action, order_id=match["order_id"], reference=ack_ref)
 
 
 def _wa_message(db, tenant, account, message):
@@ -440,8 +570,14 @@ def _wa_message(db, tenant, account, message):
         _consent(db, tenant, WA, recipient, False, "buyer_stop", "whatsapp")
         return
     context = (message.get("context") or {}).get("id")
+    button = None
     if kind == "button":
         button = (message.get("button") or {}).get("payload", "")
+    elif kind == "interactive":
+        interactive = message.get("interactive") or {}
+        if interactive.get("type") == "button_reply":
+            button = (interactive.get("button_reply") or {}).get("id", "")
+    if button is not None:
         if not isinstance(button, str) or not button.isascii():
             return
         attempt_id = button.split(".", 1)[0]
@@ -456,31 +592,65 @@ def _wa_message(db, tenant, account, message):
                 _apply(db, tenant, attempt, label, intent, "whatsapp_button", phone)
                 return
         return
-    if not isinstance(context, str) or not context:
+    if isinstance(context, str) and context:
+        attempt = db.execute("""SELECT *,expires_at>now() AS current FROM merchant_verification_attempts
+            WHERE tenant_id=? AND channel='whatsapp' AND recipient=? AND provider_id=?""",
+                             (tenant, recipient, context)).fetchone()
+    elif kind == "text":
+        active = db.execute("""SELECT *,expires_at>now() AS current FROM merchant_verification_attempts
+            WHERE tenant_id=? AND channel='whatsapp' AND recipient=? AND expires_at>now()
+            AND status IN ('submitting','accepted','unconfirmed','waiting_review')
+            ORDER BY created_at DESC LIMIT 2""", (tenant, recipient)).fetchall()
+        if len(active) == 1:
+            attempt = active[0]
+        elif len(active) == 0:
+            recent = db.execute("""SELECT *,TRUE AS current FROM merchant_verification_attempts
+                WHERE tenant_id=? AND channel='whatsapp' AND recipient=?
+                AND created_at > now() - interval '24 hours' AND status='confirmed'
+                ORDER BY created_at DESC LIMIT 2""", (tenant, recipient)).fetchall()
+            attempt = recent[0] if len(recent) == 1 else None
+        else:
+            attempt = None
+    else:
         return
-    attempt = db.execute("""SELECT *,expires_at>now() AS current FROM merchant_verification_attempts
-        WHERE tenant_id=? AND channel='whatsapp' AND recipient=? AND provider_id=?""",
-                         (tenant, recipient, context)).fetchone()
-    if not attempt or attempt["status"] not in ACTIONABLE:
+    if not attempt or attempt["status"] not in (*ACTIONABLE, "confirmed"):
         return
     if kind == "text" and isinstance(text, str) and 0 < len(text.strip()) <= 2000:
         intent = interpret(text)
         if intent in ("CONFIRM", "DENY"):
-            _apply(db, tenant, attempt, text, intent, "whatsapp", phone)
-        elif _valid(db, tenant, attempt, phone):
-            _change(db, tenant, attempt["id"], "waiting_review")
+            if attempt["status"] in ACTIONABLE:
+                _apply(db, tenant, attempt, text, intent, "whatsapp", phone)
+            return
+        inbound_ref = message.get("id")
+        if not isinstance(inbound_ref, str) or not inbound_ref.strip():
+            inbound_ref = "inb-" + hashlib.sha256(f"{attempt['id']}:{text}".encode()).hexdigest()[:24]
+        inbound_ref = inbound_ref.strip()[:120]
+        if db.execute("""SELECT 1 FROM audit_events WHERE tenant_id=? AND order_id=?
+            AND action='whatsapp_inbound_received' AND reference=?""",
+                      (tenant, attempt["order_id"], inbound_ref)).fetchone():
+            return
+        is_actionable_valid = attempt["status"] in ACTIONABLE and _valid(db, tenant, attempt, phone)
+        is_confirmed = attempt["status"] == "confirmed"
+        if is_actionable_valid or is_confirmed:
+            if is_actionable_valid:
+                _change(db, tenant, attempt["id"], "waiting_review")
             stored_text = encrypt(text, tenant, attempt["order_id"], "message.text") if getattr(db, "encrypted", False) else text
             db.execute("""INSERT INTO messages
                 (tenant_id, order_id, text, source, intent, decision, why, at, actor, decision_revision)
-                VALUES (?, ?, ?, 'whatsapp_inbound', ?, NULL, 'Incoming buyer question awaiting review', ?, 'whatsapp', ?)""",
+                VALUES (?, ?, ?, 'whatsapp_inbound', ?, NULL, 'Incoming buyer question', ?, 'whatsapp', ?)""",
                        (tenant, attempt["order_id"], stored_text, intent, now(), attempt["expected_revision"]))
-            reference = f"{intent}:{attempt['id']}"
-            if not db.execute("""SELECT 1 FROM audit_events WHERE tenant_id=? AND order_id=?
-                AND action='buyer_conversation_issue' AND reference=?""",
-                              (tenant, attempt["order_id"], reference)).fetchone():
-                audit(db, tenant, "whatsapp", "buyer_conversation_issue",
-                      order_id=attempt["order_id"], reference=reference)
-    elif kind == "audio":
+            audit(db, tenant, "whatsapp", "whatsapp_inbound_received",
+                  order_id=attempt["order_id"], reference=inbound_ref)
+            if is_actionable_valid:
+                reference = f"{intent}:{attempt['id']}"
+                if not db.execute("""SELECT 1 FROM audit_events WHERE tenant_id=? AND order_id=?
+                    AND action='buyer_conversation_issue' AND reference=?""",
+                                  (tenant, attempt["order_id"], reference)).fetchone():
+                    audit(db, tenant, "whatsapp", "buyer_conversation_issue",
+                          order_id=attempt["order_id"], reference=reference)
+            enqueue(db, tenant, "buyer_qa_auto_reply", f"qa:{inbound_ref}",
+                    {"order_id": attempt["order_id"], "text": text, "intent": intent, "inbound_id": inbound_ref})
+    elif kind == "audio" and attempt["status"] in ACTIONABLE:
         media_id = (message.get("audio") or {}).get("id")
         if isinstance(media_id, str) and re.fullmatch(r"[0-9]{1,32}", media_id) and _valid(db, tenant, attempt, phone):
             enqueue(db, tenant, "buyer_audio", f"{attempt['id']}:{media_id}",

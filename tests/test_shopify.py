@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend/app"))
 import main
+import merchant_shopify
 import operators
 import service
 
@@ -104,3 +105,47 @@ class ShopifyTests(unittest.TestCase):
         row = next(item for item in rows if item["phone"])
         self.assertEqual((row["address_words"], row["customer_name"], row["amount_pkr"]), (3, "Fixture", 1200.25))
         self.assertNotIn("Unstored fixture address", str(rows))
+
+
+class ShopifyTokenTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {
+            "COD_GUARD_SHOPIFY_CLIENT_ID": "fixture-client-id",
+            "COD_GUARD_SHOPIFY_CLIENT_SECRET": "fixture-client-secret-0123456789",
+        }))
+
+    def _mock_response(self, payload):
+        from unittest.mock import Mock
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = payload
+        return response
+
+    def test_expiring_token_returns_refresh_and_expires_at(self):
+        payload = {"access_token": "tok_exp", "refresh_token": "ref_exp", "expires_in": 3600}
+        with patch.object(merchant_shopify.httpx, "post", return_value=self._mock_response(payload)), \
+             patch.object(merchant_shopify, "time", return_value=1_700_000_000.0):
+            result = merchant_shopify._token(STORE, {"code": "abc", "expiring": 1})
+        self.assertEqual(result, {"access_token": "tok_exp", "refresh_token": "ref_exp",
+                                  "expires_at": 1_700_003_600})
+
+    def test_non_expiring_offline_token_returns_none_refresh_fields(self):
+        payload = {"access_token": "tok_perm", "scope": "read_orders"}
+        with patch.object(merchant_shopify.httpx, "post", return_value=self._mock_response(payload)):
+            result = merchant_shopify._token(STORE, {"code": "abc", "expiring": 1})
+        self.assertEqual(result, {"access_token": "tok_perm", "refresh_token": None, "expires_at": None})
+
+    def test_parse_order_uses_billing_and_order_name_fallback_when_protected_fields_enabled(self):
+        from shopify_routes import Shop, parse_order
+        shop = Shop(STORE, "alpha", SECRET, "Cash on Delivery (COD)", allow_protected_fields=True)
+        payload = {
+            "id": 99, "name": "#1003", "payment_gateway_names": ["Cash on Delivery (COD)"],
+            "currency": "PKR", "total_price": "1500.00", "financial_status": "pending",
+            "cancelled_at": None, "test": False,
+            "shipping_address": {"phone": "+923001234567"},
+            "billing_address": {"city": "Islamabad", "phone": "+923001234567"},
+            "line_items": [{"title": "Wallet", "quantity": 1}],
+        }
+        snapshot = parse_order(shop, payload, "orders/create")
+        self.assertEqual(snapshot.details["city"], "Islamabad")
+        self.assertEqual(snapshot.details["customer_name"], "Shopify Order #1003")

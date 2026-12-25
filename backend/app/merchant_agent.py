@@ -1,5 +1,6 @@
 """Scoped AI-agent API (Muse via MCP) with two-tier WhatsApp and money guardrails."""
 from datetime import datetime, timedelta, timezone
+import logging
 import re
 from typing import Literal
 from uuid import uuid4
@@ -28,6 +29,7 @@ def _no_store(response: Response):
 
 
 router = APIRouter(prefix="/v1/agent", dependencies=[Depends(_no_store)])
+log = logging.getLogger(__name__)
 
 INBOUND_SOURCES = ("whatsapp", "whatsapp_inbound", "whatsapp_button", "whatsapp_voice_review")
 WINDOW_HOURS = 24
@@ -381,10 +383,11 @@ def _send_meta_text(db, tenant: str, phone: str, text: str) -> tuple[str, str]:
         app_secret=cfg["app_secret"],
         verify_token=cfg["verify_token"],
         signing_key=cfg["signing_key"],
+        api_version=cfg.get("api_version", "v27.0"),
         business_verified=bool(cfg.get("business_verified")),
     )
     payload = {"messaging_product": "whatsapp", "to": phone.lstrip("+"), "type": "text", "text": {"body": text}}
-    data = cloud.CloudTransport(account).request("POST", f"{account.phone_number_id}/messages", payload)
+    data = cloud.CloudTransport(account).request("POST", f"{account.phone_number_id}/messages", payload=payload)
     provider_id = ((data.get("messages") or [{}])[0]).get("id") or f"wa-{uuid4().hex[:12]}"
     return "sent", provider_id
 
@@ -489,5 +492,284 @@ def run_action(order_id: str, body: AgentActionBody, operator: Operator = Depend
             raise HTTPException(422, "Specify delivered, returned, or refused.")
         result = service.mark_outcome(order_id, body.outcome, tenant_id=tenant, actor=operator.actor)
         return {"action": body.action, "order_id": order_id, "outcome": body.outcome, "result": result}
+
+
+_INBOUND_APPROVAL_PATTERNS = (
+    ("discount_or_percent",
+     r"(?:\b(?:discount|riayat|rebate|promo|coupon|voucher|markdown|free\s+delivery|free\s+shipping)\b|"
+     r"\b\d+\s*%\s*(?:off|discount|kam)?\b|\bkam\s+kar|\bsasta\b|رعایت|ڈسکاؤنٹ|کم\s*کر|سستا)"),
+    ("refund_or_return",
+     r"(?:\b(?:refund|return|exchange|wapas|tabdeel|money\s+back|cash\s+back|reimburse)\b|"
+     r"ریفنڈ|پیسے\s*واپس|واپسی|تبدیل)"),
+    ("payment_instruction",
+     r"(?:\b(?:jazzcash|easypaisa|sadapay|nayapay|raast|iban|bank\s+account|account\s+number|advance|online\s+pay|transfer\s+money)\b|"
+     r"ایزی\s*پیسہ|جاز\s*کیش|بینک\s*اکاؤنٹ|ایڈوانس)"),
+    ("cancellation_or_dispatch_promise",
+     r"(?:\b(?:cancel|cancellation|mat\s+bhej|kab\s+aayega|kab\s+aega|kab\s+milega|when\s+will|"
+     r"delivery\s+date|delivery\s+time|eta|deliver\s+tomorrow|ship\s+today|reschedule|delay)\b|"
+     r"منسوخ|کینسل|کب\s*آئے\s*گا|کب\s*ملے\s*گا)"),
+    ("address_change",
+     r"(?:\b(?:change|update|galat|wrong|badal|tabdeel)\b.{0,28}\b(?:address|pata|location|landmark)\b|"
+     r"\b(?:address|pata|location|landmark)\b.{0,28}\b(?:change|update|galat|wrong|badal|tabdeel)\b|"
+     r"پتہ\s*تبدیل|ایڈریس\s*تبدیل)"),
+)
+
+
+def detect_inbound_approval_triggers(text: str, intent: str | None = None) -> list[str]:
+    """Identify inbound buyer requests that require merchant approval before replying."""
+    triggers = list(detect_commercial_commitment(text))
+    if text:
+        folded = " ".join(text.casefold().split())
+        for name, pattern in _INBOUND_APPROVAL_PATTERNS:
+            if name not in triggers and re.search(pattern, folded):
+                triggers.append(name)
+    if intent in ("delivery_inquiry", "delay") and "shipping_promise" not in triggers:
+        triggers.append("shipping_promise")
+    if intent == "address_change" and "address_change" not in triggers:
+        triggers.append("address_change")
+    return triggers
+
+
+def _display_order_ref(order: dict) -> str:
+    cname = str(order.get("customer_name") or "").strip()
+    if cname.startswith("Shopify Order "):
+        return cname.removeprefix("Shopify Order ").strip() or str(order.get("source_order_id") or order["order_id"])
+    return str(order.get("source_order_id") or order["order_id"])
+
+
+def draft_safe_qa_reply(order: dict, assessment: dict, store_name: str, question: str) -> str:
+    """Draft a factual, guardrail-safe buyer reply from order metadata without commercial commitments."""
+    q = " ".join((question or "").casefold().split())
+    order_ref = _display_order_ref(order)
+    product = str(order.get("product") or "your items").strip()
+    qty = order.get("items_count")
+    amount = order.get("amount_pkr")
+    city = str(order.get("city") or "").strip()
+    cname = str(order.get("customer_name") or "").strip()
+    status_label = (
+        "confirmed"
+        if assessment.get("verified")
+        else ("awaiting your confirmation" if assessment.get("decision") != "HOLD_CANCEL" else "under review")
+    )
+
+    parts: list[str] = []
+    asked_id = bool(re.search(r"\b(?:order\s*(?:id|number|no|#)|reference|آرڈر\s*(?:نمبر|آئی\s*ڈی))\b", q))
+    asked_name = bool(re.search(r"\b(?:my\s+name|recipient|customer\s+name|naam|mera\s+naam|نام)\b", q))
+    asked_amount = bool(re.search(r"\b(?:amount|total|cod\s+amount|how\s+much|price|kitna|kitne|bill|رقم|قیمت)\b", q))
+    asked_item = bool(re.search(r"\b(?:item|items|product|what\s+did\s+i\s+order|qty|quantity|parcel|kya\s+hai|سامان|پروڈکٹ)\b", q))
+    asked_city = bool(re.search(r"\b(?:city|destination|shehar|shahar|where|شہر)\b", q))
+    asked_status = bool(re.search(r"\b(?:status|confirmed|confirmation|state|اسٹیٹس|حیثیت)\b", q))
+
+    if asked_id:
+        parts.append(f"Your order ID is {order_ref}.")
+    if asked_name:
+        if not cname or cname == "Name unavailable" or cname.startswith("Shopify Order "):
+            parts.append(
+                f"For order {order_ref}, the recipient name is not shared with COD-Guard due to storefront privacy settings. "
+                "Please check your storefront order confirmation email."
+            )
+        else:
+            parts.append(f"The recipient name on order {order_ref} is {cname}.")
+    if asked_item:
+        qty_txt = f" (Qty: {qty})" if qty else ""
+        parts.append(f"Order {order_ref} includes: {product}{qty_txt}.")
+    if asked_amount:
+        if amount is not None:
+            parts.append(f"The cash-on-delivery total for order {order_ref} is PKR {float(amount):,.0f}.")
+        else:
+            parts.append(f"The total amount for order {order_ref} is unavailable right now.")
+    if asked_city:
+        if city:
+            parts.append(f"The destination city on order {order_ref} is {city}.")
+        else:
+            parts.append(f"No destination city is recorded yet on order {order_ref}.")
+    if asked_status:
+        parts.append(f"Order {order_ref} is currently {status_label}.")
+
+    if parts:
+        suffix = " Please tap Confirm or Cancel to update your order." if not assessment.get("verified") else ""
+        return " ".join(parts) + suffix
+
+    store_label = store_name or "our store"
+    return (
+        f"Thanks for messaging {store_label} about order {order_ref}. "
+        f"It is currently {status_label}. "
+        "You can ask for your order ID, items, total amount, destination city, or status, "
+        "or tap Confirm / Cancel to proceed."
+    )
+
+
+def _log_auto_qa(db, tenant: str, order_id: str, source: str, text: str, why: str, action: str, reference: str, revision):
+    stored = encrypt(text, tenant, order_id, "message.text") if getattr(db, "encrypted", False) else text
+    db.execute(
+        """INSERT INTO messages
+           (tenant_id, order_id, text, source, intent, decision, why, at, actor, decision_revision)
+           VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, 'cod-guard-qa-agent', ?)""",
+        (tenant, order_id, stored, source, why, now(), revision),
+    )
+    audit(db, tenant, "cod-guard-qa-agent", action, order_id=order_id, reference=reference[:120])
+
+
+def auto_reply_whatsapp(tenant: str, payload: dict) -> dict:
+    """Automatically answer safe inbound WhatsApp buyer Q&A inside Meta's 24h window."""
+    order_id = payload["order_id"]
+    question = str(payload.get("text") or "").strip()
+    intent = payload.get("intent")
+    with tenant_connection(tenant, writable=True) as db:
+        found = select_orders(db, tenant, order_id=order_id)
+        if not found:
+            return {"sent": False, "blocked_reason": ["order_not_found"]}
+        order = found[0]
+        _, assessment = service._assess_in_transaction(db, tenant, order_id)
+        rev = assessment.get("decision_revision")
+
+        if not _opted_in_for_order(db, tenant, order):
+            _log_auto_qa(
+                db, tenant, order_id, "auto_qa_blocked",
+                "Auto-reply blocked: buyer has not opted in or opted out.",
+                "Blocked: buyer_opted_out", "auto_qa_blocked", "buyer_opted_out", rev,
+            )
+            return {"sent": False, "blocked_reason": ["buyer_opted_out"]}
+
+        messages = _load_messages(db, tenant, order_id)
+        window_open, expires = _whatsapp_window(messages)
+        if not window_open:
+            _log_auto_qa(
+                db, tenant, order_id, "auto_qa_blocked",
+                "Auto-reply blocked: outside Meta 24-hour customer service window.",
+                "Blocked: outside_24h_window", "auto_qa_blocked", "outside_24h_window", rev,
+            )
+            return {"sent": False, "blocked_reason": ["outside_24h_window"]}
+
+        triggers = detect_inbound_approval_triggers(question, intent)
+        if triggers:
+            joined = ", ".join(triggers)
+            _log_auto_qa(
+                db, tenant, order_id, "auto_qa_blocked",
+                f"Auto-reply held for merchant approval ({joined}).",
+                f"Merchant approval required: {joined}", "auto_qa_blocked", ",".join(triggers), rev,
+            )
+            return {"sent": False, "blocked_reason": triggers}
+
+        acct = db.execute("SELECT name FROM merchant_accounts WHERE id=?", (tenant,)).fetchone()
+        store_name = acct["name"] if acct else ""
+        reply_text = draft_safe_qa_reply(order, assessment, store_name, question)
+        draft_triggers = detect_commercial_commitment(reply_text)
+        if draft_triggers:
+            joined = ", ".join(draft_triggers)
+            _log_auto_qa(
+                db, tenant, order_id, "auto_qa_blocked",
+                f"Auto-reply blocked by outbound guardrail ({joined}).",
+                f"Outbound guardrail triggered: {joined}", "auto_qa_blocked", ",".join(draft_triggers), rev,
+            )
+            return {"sent": False, "blocked_reason": draft_triggers}
+
+        try:
+            mode, provider_id = _send_meta_text(db, tenant, order["phone"], reply_text)
+        except Exception as exc:
+            err = str(exc).strip()[:200] or type(exc).__name__
+            log.warning("Auto Q&A send failed for order=%s: %s", order_id, err)
+            _log_auto_qa(
+                db, tenant, order_id, "auto_qa_blocked",
+                f"Auto-reply send failed: {err}",
+                f"Send failed: {err}", "auto_qa_failed", err, rev,
+            )
+            return {"sent": False, "blocked_reason": ["send_failed"], "error": err}
+
+        _log_auto_qa(
+            db, tenant, order_id, "auto_qa_reply",
+            reply_text,
+            f"Auto Q&A reply ({mode}, ref={provider_id})",
+            "auto_qa_replied",
+            f"{mode}:{provider_id}",
+            rev,
+        )
+        return {
+            "sent": True,
+            "order_id": order_id,
+            "mode": mode,
+            "provider_id": provider_id,
+            "reply": reply_text,
+            "window_expires_at": expires,
+        }
+
+
+def decision_ack_text(order: dict, decision: str) -> str:
+    """Build the confirmation/cancellation acknowledgement text for a WhatsApp decision update."""
+    order_ref = _display_order_ref(order)
+    if decision == "SHIP":
+        return f"Thank you, your order {order_ref} is confirmed. We will dispatch it soon."
+    return f"Your order {order_ref} has been cancelled / held and will not be dispatched."
+
+
+def send_decision_ack_whatsapp(tenant: str, payload: dict) -> dict:
+    """Automatically acknowledge a Confirm/Cancel WhatsApp decision update inside the 24h window."""
+    order_id = payload["order_id"]
+    decision = payload["decision"]
+    with tenant_connection(tenant, writable=True) as db:
+        found = select_orders(db, tenant, order_id=order_id)
+        if not found:
+            return {"sent": False, "blocked_reason": "order_not_found"}
+        order = found[0]
+        _, assessment = service._assess_in_transaction(db, tenant, order_id)
+        rev = assessment.get("decision_revision")
+
+        if not _opted_in_for_order(db, tenant, order):
+            _log_auto_qa(
+                db, tenant, order_id, "whatsapp_decision_ack_blocked",
+                "Decision acknowledgement blocked: buyer has not opted in or opted out.",
+                "Blocked: buyer_opted_out", "whatsapp_ack_blocked", "buyer_opted_out", rev,
+            )
+            return {"sent": False, "blocked_reason": "buyer_opted_out"}
+
+        messages = _load_messages(db, tenant, order_id)
+        window_open, expires = _whatsapp_window(messages)
+        if not window_open:
+            _log_auto_qa(
+                db, tenant, order_id, "whatsapp_decision_ack_blocked",
+                "Decision acknowledgement blocked: outside Meta 24-hour customer service window.",
+                "Blocked: outside_24h_window", "whatsapp_ack_blocked", "outside_24h_window", rev,
+            )
+            return {"sent": False, "blocked_reason": "outside_24h_window"}
+
+        ack_text = decision_ack_text(order, decision)
+        try:
+            mode, provider_id = _send_meta_text(db, tenant, order["phone"], ack_text)
+        except Exception as exc:
+            err = str(exc).strip()[:200] or type(exc).__name__
+            log.warning("Decision ack send failed for order=%s: %s", order_id, err)
+            _log_auto_qa(
+                db, tenant, order_id, "whatsapp_decision_ack_failed",
+                f"Decision acknowledgement send failed: {err}",
+                f"Ack send failed: {err}", "whatsapp_ack_failed", err, rev,
+            )
+            return {"sent": False, "error": err}
+
+        stored = encrypt(ack_text, tenant, order_id, "message.text") if getattr(db, "encrypted", False) else ack_text
+        db.execute(
+            """INSERT INTO messages
+               (tenant_id, order_id, text, source, intent, decision, why, at, actor, decision_revision)
+               VALUES (?, ?, ?, 'whatsapp_decision_ack', NULL, ?, ?, ?, 'cod-guard-qa-agent', ?)""",
+            (
+                tenant,
+                order_id,
+                stored,
+                decision,
+                f"Decision acknowledgement ({mode}, ref={provider_id})",
+                now(),
+                rev,
+            ),
+        )
+        audit(db, tenant, "cod-guard-qa-agent", "whatsapp_ack_sent",
+              order_id=order_id, reference=f"{mode}:{provider_id}"[:120])
+        return {
+            "sent": True,
+            "order_id": order_id,
+            "decision": decision,
+            "mode": mode,
+            "provider_id": provider_id,
+            "text": ack_text,
+            "window_expires_at": expires,
+        }
 
     raise HTTPException(422, "Unsupported action")
